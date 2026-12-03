@@ -103,6 +103,7 @@
     <div class="tabs no-print">
       <button data-tab="chia" class="active">Chia thủ thuật</button>
       <button data-tab="xem-lai">Xem lại theo ngày</button>
+      <button data-tab="doisoat">Đối soát HIS</button>
       <button data-tab="caidat">Cài đặt</button>
     </div>
 
@@ -171,6 +172,18 @@
         <div class="error-box" id="reload-error"></div>
       </div>
       <div id="reload-results-wrap"></div>
+    </div>
+
+    <!-- ============ TAB: ĐỐI SOÁT HIS ============ -->
+    <div class="tabview" id="tab-doisoat">
+      <div class="panel no-print">
+        <h3>Đối soát "Sổ thủ thuật" xuất từ HIS — tìm trùng giờ / sai sót</h3>
+        <p class="muted" style="margin-top:0;">Xuất file Excel "Sổ thủ thuật" từ HIS (khoảng thời gian bất kỳ — có thể cả tháng/quý), rồi tải lên đây để tự động soát toàn bộ, thay cho việc dò tay từng dòng. File được đọc NGAY TRONG TRÌNH DUYỆT (giống module Chấm công) — không có dữ liệu bệnh nhân nào được gửi lên server.</p>
+        <input type="file" id="doisoat-file" accept=".xlsx,.xls">
+        <div class="error-box" id="doisoat-error"></div>
+        <span class="muted" id="doisoat-status" style="margin-left:4px;"></span>
+      </div>
+      <div id="doisoat-results-wrap"></div>
     </div>
 
     <!-- ============ TAB: CÀI ĐẶT ============ -->
@@ -306,5 +319,6 @@
 
   <script src="../config.js"></script>
   <script src="app.js"></script>
+  <script src="reconcile.js"></script>
 </body>
 </html>
