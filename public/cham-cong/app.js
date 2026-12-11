@@ -748,8 +748,8 @@ function renderResults(result) {
   </div>`;
 
   html += `<div class="toolbar">
-    <button class="btn btn-primary btn-sm" id="btn-export-excel">⬇ Tải Excel đầy đủ (6 sheet)</button>
-    <span class="muted">File tải về gồm: Chấm công BS · Chấm công ngày · Chấm công chi tiết · Chi tiết hoạt động · Cảnh báo · Ghi chú &amp; căn cứ pháp lý.</span>
+    <button class="btn btn-primary btn-sm" id="btn-export-excel">⬇ Tải Excel đầy đủ (7 sheet)</button>
+    <span class="muted">File tải về gồm: Chấm công BS · Chấm công BS (gọn) · Chấm công ngày · Chấm công chi tiết · Chi tiết hoạt động · Cảnh báo · Ghi chú &amp; căn cứ pháp lý.</span>
   </div>`;
 
   if (yieldWarnings && yieldWarnings.length) {
@@ -902,7 +902,7 @@ function renderResults(result) {
 }
 
 // ---------------------------------------------------------------------------
-// XUẤT EXCEL (6 sheet, dữ liệu thuần — không tô màu, giống quy ước xuất Excel
+// XUẤT EXCEL (7 sheet, dữ liệu thuần — không tô màu, giống quy ước xuất Excel
 // hiện có của module Chia thủ thuật)
 // ---------------------------------------------------------------------------
 function exportExcel(result) {
@@ -928,7 +928,7 @@ function exportExcel(result) {
   // Sheet 1 — Chấm công BS (ma trận theo ngày, mỗi ô 1 / S / C / trống, kèm cột GC)
   const s1 = [];
   s1.push([`CHẤM CÔNG BS THEO NGÀY - THÁNG ${pad2(month)}/${year} - PHÒNG KHÁM ĐA KHOA VIỆT PHÁP`]);
-  s1.push([`Khung giờ hành chính: Sáng ${khungGio.sangStart}-${khungGio.sangEnd}, Chiều ${khungGio.chieuStart}-${khungGio.chieuEnd}. Cột "Công": 1 = đủ công (sáng+chiều), S = nửa công chỉ ca sáng, C = nửa công chỉ ca chiều (S/C đều 0,5 công), trống = không có ca. Cột "GC" (ghi chú, không tính công): Tr = có khám ngoài giờ trong khung giờ nghỉ trưa, T = có khám thêm sau giờ hành chính buổi chiều. Bản ghi ngoài khung giờ đã bị loại, không tính công — xem sheet 6.GhiChu.`]);
+  s1.push([`Khung giờ hành chính: Sáng ${khungGio.sangStart}-${khungGio.sangEnd}, Chiều ${khungGio.chieuStart}-${khungGio.chieuEnd}. Cột "Công": 1 = đủ công (sáng+chiều), S = nửa công chỉ ca sáng, C = nửa công chỉ ca chiều (S/C đều 0,5 công), trống = không có ca. Cột "GC" (ghi chú, không tính công): Tr = có khám ngoài giờ trong khung giờ nghỉ trưa, T = có khám thêm sau giờ hành chính buổi chiều. Bản ghi ngoài khung giờ đã bị loại, không tính công — xem sheet 7.GhiChu.`]);
   s1.push([]);
   const header1 = ['Họ tên', 'Ngày đủ (1)', 'Nửa ngày (0,5 công)', 'Tổng công', 'Cảnh báo CAO'];
   for (let d = 1; d <= daysInMonth; d++) header1.push(`${pad2(d)}-Công`, `${pad2(d)}-GC`);
@@ -946,7 +946,30 @@ function exportExcel(result) {
     s1.push([reg.displayName(person), full, half, String(total).replace('.', ','), nHighWarn, ...dayCells]);
   }
 
-  // Sheet 2 — Chấm công ngày (tổng hợp, không phân ca) + dòng TỔNG
+  // Sheet 2 — Chấm công BS theo ngày, bản GỌN: chỉ cột Công (1/S/C/trống),
+  // KHÔNG có cột ghi chú GC — dùng để in/báo cáo nhanh, không cần đối chiếu
+  // chi tiết giờ ngoài giờ như sheet 1.
+  const s1g = [];
+  s1g.push([`CHẤM CÔNG BS THEO NGÀY (BẢN GỌN) - THÁNG ${pad2(month)}/${year} - PHÒNG KHÁM ĐA KHOA VIỆT PHÁP`]);
+  s1g.push([`Khung giờ hành chính: Sáng ${khungGio.sangStart}-${khungGio.sangEnd}, Chiều ${khungGio.chieuStart}-${khungGio.chieuEnd}. Mỗi ô: 1 = đủ công (sáng+chiều), S = nửa công chỉ ca sáng, C = nửa công chỉ ca chiều (S/C đều 0,5 công), trống = không có ca. Bản gọn này KHÔNG có cột ghi chú "GC" (khám ngoài giờ trưa/sau 17h) — xem đầy đủ ở sheet "1.ChamCongBS".`]);
+  s1g.push([]);
+  const header1g = ['Họ tên', 'Ngày đủ (1)', 'Nửa ngày (0,5 công)', 'Tổng công', 'Cảnh báo CAO'];
+  for (let d = 1; d <= daysInMonth; d++) header1g.push(pad2(d));
+  s1g.push(header1g);
+  for (const person of persons) {
+    const { full, half, total } = perPersonCong.get(person);
+    let nHighWarn = 0;
+    const dayCells = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${year}-${pad2(month)}-${pad2(d)}`;
+      const cong = attendance.congMap.get(`${person}|${dateKey}`);
+      if (warnCaoCells.has(`${person}|${dateKey}`)) nHighWarn++;
+      dayCells.push(congLabel(cong, attendance.presence, person, dateKey));
+    }
+    s1g.push([reg.displayName(person), full, half, String(total).replace('.', ','), nHighWarn, ...dayCells]);
+  }
+
+  // Sheet 3 — Chấm công ngày (tổng hợp, không phân ca) + dòng TỔNG
   const s1b = [];
   s1b.push([`CHẤM CÔNG NGÀY (TỔNG HỢP) - THÁNG ${pad2(month)}/${year} - PHÒNG KHÁM ĐA KHOA VIỆT PHÁP`]);
   s1b.push(['Bảng rút gọn để chốt công cuối tháng — số liệu suy ra từ sheet "1.ChamCongBS".']);
@@ -960,7 +983,7 @@ function exportExcel(result) {
   }
   s1b.push(['TỔNG', grandFull, grandHalf, String(grandTotal).replace('.', ',')]);
 
-  // Sheet 3 — Chấm công chi tiết (giờ sớm nhất - muộn nhất, chỉ trong khung)
+  // Sheet 4 — Chấm công chi tiết (giờ sớm nhất - muộn nhất, chỉ trong khung)
   const s1c = [];
   s1c.push([`CHẤM CÔNG CHI TIẾT - THÁNG ${pad2(month)}/${year} - PHÒNG KHÁM ĐA KHOA VIỆT PHÁP`]);
   s1c.push(['Mỗi ô: giờ SỚM NHẤT - MUỘN NHẤT trong khung giờ hành chính, ghi nhận được từ dữ liệu 3 file, trong ngày đó.']);
@@ -987,7 +1010,7 @@ function exportExcel(result) {
     s1c.push([reg.displayName(person), nDays, nEvents, [...roles].sort().join(', '), ...dayCells]);
   }
 
-  // Sheet 4 — Chi tiết hoạt động (TẤT CẢ sự kiện, kể cả ngoài khung — có cột Ca)
+  // Sheet 5 — Chi tiết hoạt động (TẤT CẢ sự kiện, kể cả ngoài khung — có cột Ca)
   const s2 = [['Họ tên', 'Ngày', 'Giờ bắt đầu', 'Giờ kết thúc', 'Ca', 'Vai trò', 'Nguồn dữ liệu', 'Mã bệnh nhân/KCB', 'Khoa/Phòng', 'Nội dung']];
   const CA_LABEL = { sang: 'Sáng', chieu: 'Chiều', ngoai_khung: 'Ngoài khung' };
   const eventsSorted = events.slice().sort((a, b) => reg.displayName(a.person).localeCompare(reg.displayName(b.person), 'vi') || a.dateKey.localeCompare(b.dateKey) || (a.start && b.start ? a.start - b.start : 0));
@@ -995,7 +1018,7 @@ function exportExcel(result) {
     s2.push([reg.displayName(e.person), ddmmyyyy(e.dateKey), e.start ? hhmm(e.start) : '', e.end ? hhmm(e.end) : '', CA_LABEL[e.buoi] || '', e.role, e.source, e.patient ? String(e.patient) : '', e.dept || '', e.detail || '']);
   }
 
-  // Sheet 5 — bao gồm CẢ cảnh báo đã bỏ qua (có ghi rõ trạng thái + lý do) để
+  // Sheet 6 — bao gồm CẢ cảnh báo đã bỏ qua (có ghi rõ trạng thái + lý do) để
   // giữ đầy đủ dấu vết audit, không âm thầm biến mất khỏi hồ sơ xuất ra.
   const s3 = [['Mức độ', 'Loại cảnh báo', 'Họ tên', 'Ngày', 'Chi tiết', 'Trạng thái xem xét', 'Lý do / người xem xét', 'Khuyến nghị xử lý']];
   const RECOMMEND = {
@@ -1017,7 +1040,7 @@ function exportExcel(result) {
   s3.push([]);
   s3.push([`Đang hoạt động: ${activeForCount.length} (Cao: ${nCao} | Trung bình: ${nTb})  ·  Đã xem xét & bỏ qua: ${nDismissed}  ·  Tổng phát hiện: ${warnings.length}`]);
 
-  // Sheet 6 — Ghi chú
+  // Sheet 7 — Ghi chú
   const s4lines = [
     'BẢNG CHẤM CÔNG Y SĨ - BÁC SĨ - GHI CHÚ PHƯƠNG PHÁP & CĂN CỨ PHÁP LÝ', '',
     '1. NGUỒN DỮ LIỆU',
@@ -1028,9 +1051,10 @@ function exportExcel(result) {
     `  - Khung giờ hành chính đang áp dụng: Sáng ${khungGio.sangStart}-${khungGio.sangEnd}, Chiều ${khungGio.chieuStart}-${khungGio.chieuEnd} (tính cả 2 mốc biên) — có thể chỉnh ở trang web trước khi xuất lại.`,
     '  - 1 bác sĩ được tính 1 ca ở 1 buổi trong ngày nếu có ít nhất 1 bản ghi (từ bất kỳ nguồn nào) rơi trong khung giờ của buổi đó. Nhiều bản ghi cùng buổi vẫn chỉ tính 1 ca.',
     '  - Với Sổ thủ thuật (có giờ bắt đầu-kết thúc): CẢ HAI mốc phải cùng nằm trong 1 khung mới tính ca đó — thủ thuật lấn qua giờ nghỉ trưa hoặc ngoài giờ hành chính bị loại hoàn toàn.',
-    `  - Bản ghi ngoài khung giờ bị loại, không tính công. Tổng cộng đã loại ${tongNgoaiKhung} bản ghi (Bảng kê chi phí: ${ngoaiKhungBySource['1-ChiPhi']} · Sổ kết quả CLS: ${ngoaiKhungBySource['2-CLS']} · Sổ thủ thuật: ${ngoaiKhungBySource['3-ThuThuat']}) — các dòng này vẫn giữ trong sheet 4.ChiTietHoatDong, đánh dấu "Ngoài khung" ở cột Ca, không bị xoá.`,
+    `  - Bản ghi ngoài khung giờ bị loại, không tính công. Tổng cộng đã loại ${tongNgoaiKhung} bản ghi (Bảng kê chi phí: ${ngoaiKhungBySource['1-ChiPhi']} · Sổ kết quả CLS: ${ngoaiKhungBySource['2-CLS']} · Sổ thủ thuật: ${ngoaiKhungBySource['3-ThuThuat']}) — các dòng này vẫn giữ trong sheet 5.ChiTietHoatDong, đánh dấu "Ngoài khung" ở cột Ca, không bị xoá.`,
     '  - 1 ca = 0,5 công. Đủ sáng và chiều trong ngày = 1 công; chỉ 1 buổi = 0,5 công (ghi "S" nếu chỉ có ca sáng, "C" nếu chỉ có ca chiều); không có ca = để trống.',
     "  - Cột 'GC' (ghi chú) đi kèm mỗi ngày trong sheet 1.ChamCongBS: 'Tr' = có khám ngoài giờ trong khung giờ nghỉ trưa (sau giờ kết thúc ca sáng, trước giờ bắt đầu ca chiều); 'T' = có khám thêm sau giờ kết thúc ca chiều. Cả 2 trường hợp đều KHÔNG tính công (đã bị loại theo đúng quy tắc 'cả 2 mốc phải cùng khung' ở trên) — chỉ ghi chú để người phụ trách đối chiếu, không cộng vào Tổng công.",
+    "  - Sheet 2.ChamCongBS_Gon là bản rút gọn của sheet 1.ChamCongBS: chỉ giữ cột 'Công' theo từng ngày (1/S/C/trống), KHÔNG có cột 'GC' — dùng khi chỉ cần in/báo cáo nhanh số công, không cần đối chiếu giờ ngoài khung.",
     '  - So khớp tên bác sĩ bỏ khoảng trắng thừa, không phân biệt hoa/thường.', '',
     '3. GIẢ ĐỊNH XỬ LÝ KHÁC (CẦN NGƯỜI PHỤ TRÁCH NHÂN SỰ XÁC NHẬN LẠI)',
     "  - CHỈ kiểm tra trùng giờ giữa các lượt BHYT — lượt viện phí (cột 'Có BHYT' ghi 'Viện phí' ở Sổ kết quả CLS, hoặc cột 'Có thẻ' không có dấu 'x' ở Sổ thủ thuật) bị loại khỏi kiểm tra trùng giờ vì Cổng giám định BHXH chỉ xét dữ liệu BHYT. Lượt viện phí VẪN được giữ nguyên trong bảng chấm công/công vì bác sĩ có làm việc thật ở ca đó — chỉ loại khỏi phần cảnh báo trùng giờ.",
@@ -1043,21 +1067,22 @@ function exportExcel(result) {
       : '  - Không phát hiện nhân sự nào chỉ có vai trò phụ (Gây mê/TTV phụ) — danh sách chấm công có vẻ đều là người trực tiếp khám/thực hiện.',
     '  - Nếu có 2 người trùng tên hoàn toàn, công cụ sẽ gộp nhầm thành 1 người — cần bổ sung mã nhân viên/SĐT để tách riêng nếu xảy ra.', '',
     '4. ĐỐI CHIẾU',
-    `  - Tổng công sheet "2.ChamCongNgay" (${String(grandTotal).replace('.', ',')}) phải bằng tổng cột "Tổng công" của sheet "1.ChamCongBS" — 2 sheet tính từ cùng 1 nguồn dữ liệu nên luôn khớp.`, '',
+    `  - Tổng công sheet "3.ChamCongNgay" (${String(grandTotal).replace('.', ',')}) phải bằng tổng cột "Tổng công" của sheet "1.ChamCongBS" và sheet "2.ChamCongBS_Gon" — các sheet này đều tính từ cùng 1 nguồn dữ liệu nên luôn khớp.`, '',
     '5. CĂN CỨ PHÁP LÝ / QUY ĐỊNH THAM CHIẾU (BHYT)',
     '  - Luật BHYT 2008 (sửa đổi, bổ sung 2014, 2024) và Nghị định 146/2018/NĐ-CP: quy định điều kiện thanh toán chi phí KCB BHYT, trách nhiệm của cơ sở KCB trong ghi chép, lưu trữ hồ sơ làm căn cứ quyết toán.',
     '  - Thông tư 09/2019/TT-BYT và các văn bản hướng dẫn giám định BHYT: cơ quan BHXH có thể từ chối/xuất toán các dịch vụ có dấu hiệu trùng giờ, thời gian thực hiện không đảm bảo tối thiểu, ngoài giờ hành chính không đúng quy định, hoặc hồ sơ thiếu thông tin người thực hiện.',
-    '  - Để phòng tránh nguy cơ xuất toán: đối chiếu dữ liệu HIS với máy chấm công / lịch trực / chữ ký bác sĩ trước khi gửi hồ sơ đề nghị thanh toán BHYT hàng tháng, đặc biệt với các dòng mức CAO trong sheet 5.CanhBao.',
+    '  - Để phòng tránh nguy cơ xuất toán: đối chiếu dữ liệu HIS với máy chấm công / lịch trực / chữ ký bác sĩ trước khi gửi hồ sơ đề nghị thanh toán BHYT hàng tháng, đặc biệt với các dòng mức CAO trong sheet 6.CanhBao.',
   ];
   const s4 = s4lines.map((line) => [line]);
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1), '1.ChamCongBS');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1b), '2.ChamCongNgay');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1c), '3.ChamCongChiTiet');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s2), '4.ChiTietHoatDong');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s3), '5.CanhBao');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s4), '6.GhiChu');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1g), '2.ChamCongBS_Gon');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1b), '3.ChamCongNgay');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1c), '4.ChamCongChiTiet');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s2), '5.ChiTietHoatDong');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s3), '6.CanhBao');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s4), '7.GhiChu');
   XLSX.writeFile(wb, `cham-cong-y-si-bac-si-${pad2(month)}-${year}.xlsx`);
 }
 
