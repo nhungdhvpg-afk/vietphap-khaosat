@@ -48,9 +48,10 @@ chỉ tồn tại trên máy đang mở trình duyệt, cho đến khi bấm t�
    - **Chấm công chi tiết** — giờ hoạt động sớm nhất - muộn nhất mỗi người mỗi ngày (chỉ tính trong khung giờ).
    - Danh sách cảnh báo nghi vấn, xếp theo mức độ CAO trước.
 6. Sửa khung giờ xong, bấm lại "⚙ Xử lý" để tính lại ngay — **không cần tải file lại**.
-7. Bấm **"⬇ Tải Excel đầy đủ (6 sheet)"** để lưu lại hồ sơ: Chấm công BS ·
-   Chấm công ngày · Chấm công chi tiết · Chi tiết hoạt động (nhật ký từng
-   lượt, có cột Ca) · Cảnh báo · Ghi chú & căn cứ pháp lý.
+7. Bấm **"⬇ Tải Excel đầy đủ (7 sheet)"** để lưu lại hồ sơ: Chấm công BS ·
+   Chấm công BS (gọn — chỉ cột Công 1/S/C, không có cột GC, dùng để
+   in/báo cáo nhanh) · Chấm công ngày · Chấm công chi tiết · Chi tiết hoạt
+   động (nhật ký từng lượt, có cột Ca) · Cảnh báo · Ghi chú & căn cứ pháp lý.
 8. Với mọi dòng cảnh báo mức **CAO**, đối chiếu lại hồ sơ giấy/camera trước
    khi gửi hồ sơ đề nghị thanh toán BHYT.
 
