@@ -11,11 +11,13 @@
    1 người thực hiện lại có khung giờ CHỒNG LẤN nhau — về bản chất không thể
    xảy ra (1 người không thể trực tiếp làm 2 thủ thuật cùng lúc). Khác với
    chị tự làm thủ công (chỉ xem được cho riêng XBBH), ở đây áp dụng cho TẤT
-   CẢ 6 loại thủ thuật và mọi nhân viên trong file, cộng thêm 2 việc chị
-   chưa tự làm: trùng giờ ở chính BỆNH NHÂN, và cảnh báo (nhẹ hơn, có ngưỡng)
-   khi 1 người "giám sát" (Gây mê chính) theo dõi quá nhiều bệnh nhân cùng
-   lúc — ngưỡng 5/7 lấy đúng từ module Chấm công đang dùng, để nhất quán
-   trong toàn hệ thống. */
+   CẢ 6 loại thủ thuật và mọi nhân viên trong file, cộng thêm 1 việc chị
+   chưa tự làm: trùng giờ ở chính BỆNH NHÂN.
+
+   KHÔNG kiểm tra trùng giờ vai trò "giám sát" (cột Gây mê chính, VD trông
+   máy Điện châm/Thủy châm cho nhiều bệnh nhân cùng lúc) — theo đúng quy
+   định, 1 người ĐƯỢC PHÉP giám sát nhiều bệnh nhân đồng thời, nên trùng giờ
+   ở vai trò này là BÌNH THƯỜNG, không phải sai sót. */
 
 (function () {
   const RANGE_RE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{1,2})-(\d{1,2}):(\d{1,2})/;
@@ -112,7 +114,8 @@
   // Vị trí cột cố định trong "Sổ thủ thuật" (giống đúng quy ước đã dùng ở
   // public/cham-cong/app.js#readFile3_ThuThuat — cùng 1 định dạng HIS xuất
   // ra): 1=Mã KCB, 2=Họ tên, 9=Phương pháp thủ thuật, 11=Ngày/giờ TT,
-  // 13=TTV Chính, 14=TTV phụ, 15=Gây mê chính, 16=Giúp việc.
+  // 13=TTV Chính, 14=TTV phụ (cột 15=Gây mê chính/16=Giúp việc — vai trò
+  // "giám sát" — KHÔNG đọc ở đây, xem lý do ở đầu file).
   function parseWorkbook(wb) {
     const picked = pickSheet(wb);
     if (!picked) return null;
@@ -130,8 +133,6 @@
       const ngayGio = row[11];
       const ttvChinh = row[13] ? String(row[13]).trim() : '';
       const ttvPhu = row[14] ? String(row[14]).trim() : '';
-      const gayMeChinh = row[15] ? String(row[15]).trim() : '';
-      const giupViec = row[16] ? String(row[16]).trim() : '';
       const parsed = parseRange(ngayGio);
       if (!parsed) { if (ngayGio) dateParseFailures++; continue; }
       const methodTextTrim = String(methodText || '').trim();
@@ -148,8 +149,6 @@
         start: parsed.start,
         end: parsed.end,
         performer,
-        monitor: gayMeChinh,
-        helper: giupViec,
       });
     }
     return { records, unmapped, dateParseFailures, sheetName: name };
@@ -159,8 +158,7 @@
 
   /** Tìm TẤT CẢ cặp dòng trùng giờ theo 1 khoá gộp (VD "người thực hiện" hay
    * "mã KCB"), trong cùng 1 ngày — coi MỌI chồng giờ là lỗi cứng (không có
-   * ngưỡng số lượng) — khác với vai trò "giám sát" (xem hàm
-   * `findMonitorOverload` riêng, có ngưỡng).
+   * ngưỡng số lượng).
    * `anchorCodes` (tuỳ chọn): nếu truyền vào, CHỈ giữ lại cặp nào có ÍT
    * NHẤT 1 trong 2 lượt thuộc nhóm này (xem CONTINUOUS_PERFORMER_CODES) —
    * dùng cho "trùng giờ người thực hiện" để không báo nhầm hàng loạt các
@@ -198,46 +196,6 @@
     return conflicts;
   }
 
-  // Ngưỡng cảnh báo "giám sát quá nhiều bệnh nhân cùng lúc" — lấy ĐÚNG từ
-  // module Chấm công (public/cham-cong/app.js) đang dùng cho đúng cột "Gây
-  // mê chính" của cùng 1 file HIS này, để nhất quán trong toàn hệ thống
-  // thay vì tự đặt ngưỡng khác.
-  const MONITOR_WARN_THRESHOLD = 5;
-  const MONITOR_HIGH_THRESHOLD = 7;
-
-  /** Khác hẳn findHardOverlaps — 1 người "giám sát" (VD trông máy Điện
-   * châm/Thủy châm) CÓ THỂ theo dõi nhiều bệnh nhân cùng lúc, chỉ cảnh báo
-   * khi vượt ngưỡng hợp lý, không coi mọi chồng giờ là lỗi. */
-  function findMonitorOverload(records) {
-    const groups = new Map();
-    for (const rec of records) {
-      if (!rec.monitor) continue;
-      const gk = rec.monitor + '|' + rec.dateKey;
-      if (!groups.has(gk)) groups.set(gk, []);
-      groups.get(gk).push(rec);
-    }
-    const results = [];
-    for (const [gk, list] of groups) {
-      if (list.length < MONITOR_WARN_THRESHOLD) continue;
-      const points = [];
-      for (const e of list) { points.push([e.start.getTime(), 1, e]); points.push([e.end.getTime(), -1, e]); }
-      points.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
-      const active = [];
-      let maxConcurrent = 0, snapshot = [];
-      for (const [, delta, e] of points) {
-        if (delta === 1) active.push(e);
-        else { const idx = active.indexOf(e); if (idx >= 0) active.splice(idx, 1); }
-        if (active.length > maxConcurrent) { maxConcurrent = active.length; snapshot = active.slice(); }
-      }
-      if (maxConcurrent >= MONITOR_WARN_THRESHOLD) {
-        const [monitor, dateKey] = gk.split('|');
-        results.push({ monitor, dateKey, maxConcurrent, severity: maxConcurrent >= MONITOR_HIGH_THRESHOLD ? 'CAO' : 'TRUNG BÌNH', snapshot });
-      }
-    }
-    results.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || b.maxConcurrent - a.maxConcurrent);
-    return results;
-  }
-
   // ---------------------------------------------------------------------------
   // HIỂN THỊ KẾT QUẢ
   // ---------------------------------------------------------------------------
@@ -262,26 +220,6 @@
     </div>`;
   }
 
-  function monitorTableHtml(monitorOverload) {
-    if (monitorOverload.length === 0) {
-      return `<div class="panel"><h3>Giám sát (Gây mê chính) quá nhiều bệnh nhân cùng lúc</h3><p class="muted" style="margin:0;">Không phát hiện trường hợp nào.</p></div>`;
-    }
-    let rows = '';
-    monitorOverload.forEach((m, i) => {
-      const desc = m.snapshot.slice(0, 8).map((e) => `${escapeHtml(e.methodText)} ${fmtRange(e)} (BN ${escapeHtml(e.hoTen)})`).join('; ');
-      rows += `<tr>
-        <td>${i + 1}</td><td>${escapeHtml(m.dateKey)}</td><td>${escapeHtml(m.monitor)}</td>
-        <td><span class="pill ${m.severity === 'CAO' ? 'pill-warn' : 'pill-c2'}">${m.maxConcurrent} BN cùng lúc — ${escapeHtml(m.severity)}</span></td>
-        <td>${desc}</td>
-      </tr>`;
-    });
-    return `<div class="panel">
-      <h3>Giám sát (Gây mê chính) quá nhiều bệnh nhân cùng lúc (${monitorOverload.length})</h3>
-      <p class="muted" style="margin-top:0;">KHÔNG hẳn là lỗi — 1 người có thể trông nhiều máy/bệnh nhân cùng lúc. Chỉ cảnh báo để chị kiểm tra lại khi số lượng vượt ngưỡng hợp lý (≥5 cùng lúc "trung bình", ≥7 "cao").</p>
-      <table><thead><tr><th style="width:36px;">#</th><th style="width:90px;">Ngày</th><th style="width:170px;">Người giám sát</th><th style="width:170px;">Mức</th><th>Chi tiết (tối đa 8 lượt)</th></tr></thead><tbody>${rows}</tbody></table>
-    </div>`;
-  }
-
   function unmappedHtml(unmapped) {
     if (unmapped.size === 0) return '';
     let rows = '';
@@ -295,14 +233,13 @@
 
   function renderResults(result) {
     const wrap = $('#doisoat-results-wrap');
-    const { records, unmapped, perfConflicts, patientConflicts, monitorOverload, sheetName } = result;
+    const { records, unmapped, perfConflicts, patientConflicts, sheetName } = result;
 
     const kpis = `
       <div class="kpi-grid" style="margin-bottom:16px;">
         <div class="kpi"><div class="v">${records.length}</div><div class="l">Dòng đọc được (sheet "${escapeHtml(sheetName)}")</div></div>
         <div class="kpi"><div class="v">${perfConflicts.length}</div><div class="l">Cặp trùng giờ NGƯỜI THỰC HIỆN</div></div>
         <div class="kpi"><div class="v">${patientConflicts.length}</div><div class="l">Cặp trùng giờ BỆNH NHÂN</div></div>
-        <div class="kpi"><div class="v">${monitorOverload.length}</div><div class="l">Lượt giám sát vượt ngưỡng</div></div>
       </div>`;
 
     wrap.innerHTML = kpis
@@ -310,7 +247,7 @@
         perfConflicts,
         '⚠ Trùng giờ NGƯỜI THỰC HIỆN',
         (r) => r.performer,
-        'Tự động hoá đúng cách chị đang đối soát tay bằng tay (sheet "Trung gio XBBH" trong file mẫu) — áp dụng cho mọi nhân viên, không chỉ riêng XBBH. Chỉ báo khi ít nhất 1 trong 2 lượt là thủ thuật cần LÀM LIÊN TỤC (Xoa bóp bấm huyệt/Cứu ngải/Giác hơi — tay luôn trên bệnh nhân); KHÔNG báo Điện/Hào/Thủy châm trùng giờ VỚI NHAU (bình thường, vì chỉ cắm/rút kim rồi qua người khác, có người giám sát riêng — xem mục "Giám sát" dưới đây).'
+        'Tự động hoá đúng cách chị đang đối soát tay bằng tay (sheet "Trung gio XBBH" trong file mẫu) — áp dụng cho mọi nhân viên, không chỉ riêng XBBH. Chỉ báo khi ít nhất 1 trong 2 lượt là thủ thuật cần LÀM LIÊN TỤC (Xoa bóp bấm huyệt/Cứu ngải/Giác hơi — tay luôn trên bệnh nhân); KHÔNG báo Điện/Hào/Thủy châm trùng giờ VỚI NHAU (bình thường, vì chỉ cắm/rút kim rồi qua người khác); cũng KHÔNG báo trùng giờ ở vai trò "giám sát" (cột Gây mê chính) — 1 người ĐƯỢC PHÉP giám sát nhiều bệnh nhân cùng lúc, không phải sai sót.'
       )
       + conflictTableHtml(
         patientConflicts,
@@ -318,7 +255,6 @@
         (r) => r.maKCB,
         '1 bệnh nhân không thể được làm 2 thủ thuật cùng lúc — nếu có, thường là lỗi nhập giờ hoặc trùng dữ liệu.'
       )
-      + monitorTableHtml(monitorOverload)
       + unmappedHtml(unmapped)
       + (records.length > 0 ? `<div class="panel no-print"><button class="btn btn-primary btn-sm" id="btn-doisoat-export">⬇ Xuất Excel báo cáo đối soát</button></div>` : '');
 
@@ -327,7 +263,7 @@
   }
 
   function exportReconcileExcel(result) {
-    const { perfConflicts, patientConflicts, monitorOverload, unmapped } = result;
+    const { perfConflicts, patientConflicts, unmapped } = result;
     const wb = XLSX.utils.book_new();
 
     function pairSheet(pairs, keyLabel, keyFn) {
@@ -340,13 +276,6 @@
 
     XLSX.utils.book_append_sheet(wb, pairSheet(perfConflicts, 'Người thực hiện', (r) => r.performer), 'Trung gio nguoi TH');
     XLSX.utils.book_append_sheet(wb, pairSheet(patientConflicts, 'Mã KCB', (r) => r.maKCB), 'Trung gio benh nhan');
-
-    const monAoa = [['STT', 'Ngày', 'Người giám sát', 'Số BN cùng lúc (tối đa)', 'Mức', 'Chi tiết']];
-    monitorOverload.forEach((m, i) => {
-      const desc = m.snapshot.map((e) => `${e.methodText} ${fmtRange(e)} (BN ${e.hoTen})`).join('; ');
-      monAoa.push([i + 1, m.dateKey, m.monitor, m.maxConcurrent, m.severity, desc]);
-    });
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(monAoa), 'Giam sat qua tai');
 
     const unmAoa = [['Tên thủ thuật (HIS)', 'Số dòng']];
     for (const [text, count] of unmapped) unmAoa.push([text, count]);
@@ -377,8 +306,7 @@
       }
       const perfConflicts = findHardOverlaps(parsed.records, (r) => r.performer, CONTINUOUS_PERFORMER_CODES);
       const patientConflicts = findHardOverlaps(parsed.records, (r) => r.maKCB);
-      const monitorOverload = findMonitorOverload(parsed.records);
-      const result = Object.assign({}, parsed, { perfConflicts, patientConflicts, monitorOverload });
+      const result = Object.assign({}, parsed, { perfConflicts, patientConflicts });
       renderResults(result);
       let statusMsg = `Đã đọc ${parsed.records.length} dòng từ sheet "${parsed.sheetName}".`;
       if (parsed.dateParseFailures > 0) statusMsg += ` (${parsed.dateParseFailures} dòng không đọc được "Ngày/giờ TT", đã bỏ qua.)`;
