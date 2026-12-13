@@ -39,6 +39,39 @@ async function vaoApp() {
   $("nutCaiDat").classList.remove("an");
   $("tenTK").textContent = (j.me && j.me.email) || "";
   datDanhMuc(docDanhMucDaLuu());
+  await layKhoChung();
+}
+
+// ===== DỮ LIỆU ĐỐI CHIẾU DÙNG CHUNG (lưu trên máy chủ, mọi máy đăng nhập là có) =====
+async function goiKho(body) {
+  const res = await fetch("/api/cham-cong-whoami?module=nhap-hoa-don", {
+    method: "POST", headers: { "Content-Type": "application/json", ...(await authHeader()) }, body: JSON.stringify(body),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || "Lỗi máy chủ");
+  return j;
+}
+async function layKhoChung() {
+  try {
+    const { kho } = await goiKho({ loai: "lay_kho" });
+    if (kho && kho.dm && kho.dm.his && kho.dm.his.length) {
+      localStorage.setItem("vp_danh_muc", JSON.stringify(kho.dm));
+      luuThuVien({ ...(kho.thu_vien || {}), ...thuVien() });
+      datDanhMuc(kho.dm);
+      if (HD) xuLyHoaDon();
+    } else if (DM.his.length) {
+      luuKhoChung(); // máy này đã có dữ liệu mà máy chủ chưa có → đưa lên làm dữ liệu chung
+    }
+  } catch (e) { console.warn("Không lấy được dữ liệu chung:", e.message); }
+}
+let henLuuKho = null;
+function luuKhoChung() {
+  clearTimeout(henLuuKho);
+  henLuuKho = setTimeout(async () => {
+    if (!DM.his.length) return;
+    try { await goiKho({ loai: "luu_kho", kho: { dm: DM, thu_vien: thuVien() } }); }
+    catch (e) { baoNhanh("Chưa lưu được lên máy chủ: " + e.message); }
+  }, 800);
 }
 
 $("nutDangNhap").addEventListener("click", async () => {
@@ -146,9 +179,16 @@ async function capNhatDanhMuc(fileList) {
     ncc: [...ncc.values()].sort((a, b) => b.so_dong - a.so_dong),
     hang_misa: [...hang.values()],
   };
+  // giữ lại những gì app đã tự học (mã mới tạo, giá đã nhập) mà file Excel chưa có
+  const maMoi = new Set(dm.his.map((h) => h.ma));
+  const cu = new Map((DM.his || []).map((h) => [h.ma, h]));
+  dm.his.forEach((h) => { const c = cu.get(h.ma); if (c) h.gia = [...new Set([...h.gia, ...(c.gia || [])])].slice(0, 8); });
+  (DM.his || []).forEach((h) => { if (h.tu_hoc && !maMoi.has(h.ma)) dm.his.push(h); });
+  (DM.ncc || []).forEach((n) => { if (n.tu_hoc && !dm.ncc.some((x) => x.ten === n.ten)) dm.ncc.push(n); });
   if (!dm.his.length) throw new Error("Không đọc được mặt hàng nào từ file HIS. Kiểm tra lại file xuất từ HIS.");
   localStorage.setItem("vp_danh_muc", JSON.stringify(dm));
   datDanhMuc(dm);
+  luuKhoChung();
   return { dm, thieu };
 }
 

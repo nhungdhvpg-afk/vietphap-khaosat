@@ -107,10 +107,8 @@ function datDanhMuc(dm) {
   df.forEach((n, x) => TRONG_SO.set(x, Math.log(1 + N / n)));
   TRONG_SO_MAC_DINH = Math.log(1 + N / 1);
   if (danhSachHIS) { danhSachHIS.remove(); danhSachHIS = null; }
-  const cu = DM.ts && Date.now() - DM.ts > 35 * 864e5;
-  $("canhBaoDanhMuc").innerHTML = !DM.his.length ? "Máy này chưa có danh mục HIS. Bấm <b>⚙</b> → <b>Cập nhật danh mục</b>."
-    : cu ? "Danh mục đã cũ hơn 1 tháng. Bấm <b>⚙</b> → <b>Cập nhật danh mục</b>." : "";
-  $("canhBaoDanhMuc").classList.toggle("an", !!DM.his.length && !cu);
+  $("canhBaoDanhMuc").innerHTML = DM.his.length ? "" : "Đang tải dữ liệu đối chiếu…";
+  $("canhBaoDanhMuc").classList.toggle("an", !!DM.his.length);
 }
 function docDanhMucDaLuu() { try { return JSON.parse(localStorage.getItem("vp_danh_muc") || "null"); } catch { return null; } }
 function timHIS(ten, soLuongKetQua = 5) {
@@ -515,7 +513,14 @@ function chiTietDong(d, goc, tp) {
 function doiMa(i, ma) {
   const d = DONG[i];
   ma = (ma || "").trim();
-  if (ma && !HIS_THEO_MA.has(ma)) return alert("Không thấy mã " + ma + " trong danh mục HIS.");
+  if (ma && !HIS_THEO_MA.has(ma)) {
+    // mã vừa tạo mới trên HIS: thêm vào dữ liệu chung để lần sau tự nhận
+    if (!confirm(`Mã ${ma} chưa có trong dữ liệu. Thêm mới mã này cho "${d.ten_hang}"?`)) return;
+    const dvt = prompt("Đơn vị tính (nhỏ nhất) của mã " + ma + " trên HIS:", d.dvt_nho_nhat_goi_y || "");
+    if (dvt === null) return;
+    DM.his.push({ ma, ten: d.ten_hang, dvt: dvt.trim(), gia: [], tu_hoc: true });
+    ghiDanhMuc();
+  }
   d.his = ma ? HIS_THEO_MA.get(ma) : null;
   const qd = deXuatQuyDoi(d, d.his, HD.nguoi_ban_ten);
   d.he_so = qd.heSo; d.nguon_hs = qd.nguon; d.xac_nhan = false;
@@ -528,6 +533,7 @@ function xacNhan(i, co) {
     const tv = thuVien();
     tv[khoaHoc(HD.nguoi_ban_ten, d.ten_hang, d.dvt)] = { ma: d.his.ma, he_so: +d.he_so, ten: d.ten_hang, dvt: d.dvt, ncc: HD.nguoi_ban_ten, ngay: new Date().toLocaleDateString("vi-VN") };
     luuThuVien(tv);
+    luuKhoChung();
   }
   tinhLai();
 }
@@ -729,6 +735,31 @@ function veKetQuaCham(muc, S, p) {
   const ls = JSON.parse(localStorage.getItem("vp_lich_su") || "[]");
   ls.unshift({ luc: new Date().toLocaleString("vi-VN"), nv: $("tenTK").textContent, ncc: HD.nguoi_ban_ten, so: HD.so_hoa_don, ngay: ngayChuan(HD.ngay_hoa_don), phieu: p.ten, so_dong: p.dong.length, diem, sai: sai.length, khong_thay: khongThay.length, chi_tiet: sai.map((m) => `${m.nhom} – ${m.ten}: cần ${m.mongDoi}, HIS ${m.thucTe || "trống"}`).join(" | ") });
   localStorage.setItem("vp_lich_su", JSON.stringify(ls.slice(0, 2000)));
+  hocTuPhieu(p);
+}
+
+// ================= TỰ HỌC SAU MỖI PHIẾU =================
+// Giá vừa nhập, NCC mới được ghi vào dữ liệu chung → lần sau so giá, nhận NCC tự động.
+function hocTuPhieu(p) {
+  if (!DM.his.length) return;
+  const theoMa = new Map(DM.his.map((h) => [h.ma, h]));
+  p.dong.forEach((d) => {
+    const h = d.his && theoMa.get(d.his.ma);
+    if (!h || !d.dg_sau) return;
+    h.gia = [d.dg_sau, ...(h.gia || []).filter((g) => Math.abs(g - d.dg_sau) > 0.005)].slice(0, 8);
+  });
+  const ngay = ngayISO(ngayChuan(HD.ngay_hoa_don));
+  const n = timNCC(HD.nguoi_ban_ten);
+  if (n) { n.so_dong = (n.so_dong || 0) + p.dong.length; if (ngay > (n.lan_cuoi || "")) n.lan_cuoi = ngay; }
+  else if (HD.nguoi_ban_ten) DM.ncc.push({ ten: HD.nguoi_ban_ten, so_dong: p.dong.length, lan_cuoi: ngay, tu_hoc: true });
+  DM.hoc_luc = new Date().toLocaleString("vi-VN");
+  ghiDanhMuc();
+}
+function ghiDanhMuc() {
+  localStorage.setItem("vp_danh_muc", JSON.stringify(DM));
+  datDanhMuc(DM);
+  if (HD) tinhLai();
+  luuKhoChung();
 }
 
 // ================= CÀI ĐẶT / LỊCH SỬ =================
@@ -737,7 +768,7 @@ function moCaiDat() {
   $("cdMST").value = cd.mst;
   $("cdThapPhan").value = cd.thapPhan; $("cdCot").value = cd.cot; $("cdMuc").value = cd.muc;
   $("soHoc").textContent = Object.keys(thuVien()).length;
-  $("ttCapNhat").textContent = DM.his.length ? `Đang có ${DM.his.length} mặt hàng HIS · cập nhật ${DM.cap_nhat}` : "Chưa có danh mục.";
+  $("ttCapNhat").textContent = DM.his.length ? `Dữ liệu chung: ${DM.his.length} mặt hàng, ${DM.ncc.length} NCC · nạp Excel ${DM.cap_nhat}` + (DM.hoc_luc ? ` · tự học lần cuối ${DM.hoc_luc}` : "") : "Chưa có dữ liệu.";
   $("nutExcel").disabled = !HD;
   $("hopCaiDat").showModal();
 }

@@ -163,11 +163,11 @@ dialog summary{cursor:pointer;font-weight:600;margin-top:16px}
 <!-- ⚙ -->
 <dialog id="hopCaiDat"><div class="nd">
   <h3>⚙</h3>
-  <h4>Danh mục HIS</h4>
+  <h4>Dữ liệu đối chiếu</h4>
   <div class="mo" id="ttCapNhat"></div>
   <div class="hang" style="margin-top:6px">
-    <button onclick="document.getElementById('fileDanhMuc').click()">Cập nhật danh mục</button>
-    <span class="hoi" title="Chọn cùng lúc 3 file Excel (giữ Ctrl): Bảng kê nhập, Báo cáo nhập xuất tồn (xuất từ HIS), Sổ chi tiết mua hàng (MISA). Nên làm mỗi tháng 1 lần.">?</span>
+    <button class="phu nho" onclick="document.getElementById('fileDanhMuc').click()">Nạp lại từ Excel</button>
+    <span class="hoi" title="Không bắt buộc. App tự học sau mỗi hóa đơn và lưu chung trên máy chủ. Chỉ dùng khi muốn nạp lại toàn bộ từ 3 file Excel: Bảng kê nhập, Báo cáo nhập xuất tồn (HIS), Sổ chi tiết mua hàng (MISA).">?</span>
   </div>
   <input type="file" id="fileDanhMuc" accept=".xlsx,.xls" multiple class="an">
 

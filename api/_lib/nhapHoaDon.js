@@ -15,6 +15,28 @@
 // không tự gửi lời dặn tùy ý, để endpoint không bị dùng làm "Claude miễn phí".
 const { Anthropic } = require('@anthropic-ai/sdk');
 const { getStaffFromRequest, canAccessChamCong } = require('./auth');
+const { getSupabaseAdmin } = require('./supabaseAdmin');
+
+// Kho dữ liệu đối chiếu dùng chung (danh mục HIS, NCC, giá đã nhập, quy đổi đã học):
+// 1 file JSON trong Supabase Storage, bucket RIÊNG TƯ — không để trong repo vì repo công khai.
+const BUCKET = 'nhap-hoa-don';
+const FILE_KHO = 'kho-du-lieu.json';
+async function docKho() {
+  const db = getSupabaseAdmin();
+  const { data, error } = await db.storage.from(BUCKET).download(FILE_KHO);
+  if (error) return null; // chưa có bucket / chưa có file
+  return JSON.parse(await data.text());
+}
+async function ghiKho(kho) {
+  const db = getSupabaseAdmin();
+  const body = Buffer.from(JSON.stringify(kho), 'utf8');
+  let { error } = await db.storage.from(BUCKET).upload(FILE_KHO, body, { contentType: 'application/json', upsert: true });
+  if (error) {
+    await db.storage.createBucket(BUCKET, { public: false }).catch(() => {});
+    ({ error } = await db.storage.from(BUCKET).upload(FILE_KHO, body, { contentType: 'application/json', upsert: true }));
+  }
+  if (error) throw error;
+}
 
 const MODEL = 'claude-opus-5-5';
 
@@ -138,11 +160,24 @@ module.exports = async function nhapHoaDon(req, res) {
     res.status(403).json({ error: 'Tài khoản này không có quyền dùng module Nhập hóa đơn.' });
     return;
   }
+  const { loai, noi_dung: noiDung, muc, kho } = req.body || {};
+  if (loai === 'lay_kho' || loai === 'luu_kho') {
+    try {
+      if (loai === 'lay_kho') { res.status(200).json({ kho: await docKho() }); return; }
+      if (!kho || typeof kho !== 'object' || !kho.dm || !Array.isArray(kho.dm.his)) { res.status(400).json({ error: 'Dữ liệu không hợp lệ.' }); return; }
+      kho.luu_luc = new Date().toISOString(); kho.luu_boi = staffAcct.email || '';
+      await ghiKho(kho);
+      res.status(200).json({ ok: true });
+    } catch (e) {
+      console.error('[nhap-hoa-don] kho loi', String((e && e.message) || e).slice(0, 200));
+      res.status(500).json({ error: 'Không lưu/đọc được dữ liệu chung trên máy chủ, thử lại sau.' });
+    }
+    return;
+  }
   if (!process.env.ANTHROPIC_API_KEY) {
     res.status(500).json({ error: 'Chưa cài khóa Claude API trên Vercel (biến ANTHROPIC_API_KEY). Báo CEO thêm khóa trong Vercel > Settings > Environment Variables.' });
     return;
   }
-  const { loai, noi_dung: noiDung, muc } = req.body || {};
   const cauHinh = LOAI[loai];
   if (!cauHinh || !kiemTraNoiDung(noiDung)) {
     res.status(400).json({ error: 'Dữ liệu gửi lên không hợp lệ.' });
