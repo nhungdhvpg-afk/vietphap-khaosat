@@ -9,10 +9,15 @@
 // ================= CÀI ĐẶT =================
 const MAC_DINH = {
   mst: "2401001759", thapPhan: "2", muc: "medium",
-  cot: "ma,ten,dvt,so_dk,so_lo,han_dung,sl,dg_truoc,thanh_tien",
+  cot: "ma,ten,dvt,so_dk,tt_thau,so_lo,han_dung,sl,dg_sau,thanh_tien_sau", // đúng thứ tự cột CHI TIẾT PHIẾU trên HIS
 };
+const COT_CU = "ma,ten,dvt,so_dk,so_lo,han_dung,sl,dg_truoc,thanh_tien";
 function caiDat() {
-  try { return Object.assign({}, MAC_DINH, JSON.parse(localStorage.getItem("vp_cai_dat") || "{}")); }
+  try {
+    const cd = Object.assign({}, MAC_DINH, JSON.parse(localStorage.getItem("vp_cai_dat") || "{}"));
+    if (cd.cot === COT_CU) cd.cot = MAC_DINH.cot;
+    return cd;
+  }
   catch { return { ...MAC_DINH }; }
 }
 const $ = (id) => document.getElementById(id);
@@ -447,13 +452,19 @@ function veBuoc2() {
   $("chonPhieu").innerHTML = nutPhieu; $("chonPhieu3").innerHTML = nutPhieu;
   const tong = p.dong.reduce((s, d) => s + d.tt_sau, 0);
   const ncc = timNCC(HD.nguoi_ban_ten);
-  const o = (nhan, v, hien, k, phu = "") => oCopy(v, k, `<label>${nhan}</label><b>${hien}</b>${phu}`, "div");
+  // Xếp đúng vị trí như đầu phiếu trên màn "Nhập hoá đơn (Dược)" của HIS
+  const o = (nhan, v, hien, k, phu = "") => `<label>${nhan}:</label>${oCopy(v, k, `<b>${hien}</b>${phu}`, "div")}`;
+  const trong = "<label></label><div class='trong'></div>";
   $("tomTat").innerHTML = [
     o("Đơn vị giao", HD.nguoi_ban_ten, esc(HD.nguoi_ban_ten), "ncc", ncc ? "" : ' <span class="nhan n-vang">NCC mới</span>'),
-    HD.so_hoa_don ? o("Số HĐ", HD.so_hoa_don, esc(HD.so_hoa_don), "so") : '<div><label>Số HĐ</label><b class="sai">Chưa cấp số</b></div>',
+    o("Người giao", HD.nguoi_ban_ten, esc(HD.nguoi_ban_ten), "nguoigiao"),
+    o("Thuế", String(p.vat), p.vat + " %", "thue" + phieuChon),
+    trong,
+    HD.so_hoa_don ? o("Số HĐ", HD.so_hoa_don, esc(HD.so_hoa_don), "so") : '<label>Số HĐ:</label><div><b class="sai">Chưa cấp số</b></div>',
     o("Ngày HĐ", ngayChuan(HD.ngay_hoa_don), esc(ngayChuan(HD.ngay_hoa_don)), "ngay"),
-    o("Thuế (%)", String(p.vat), p.vat + "%", "thue" + phieuChon),
-    o("Tổng tiền (gồm VAT)", soCopy(tong, 0), soVN(tong), "tong" + phieuChon),
+    trong,
+    o("Tổng tiền", soCopy(tong, 0), soVN(tong), "tong" + phieuChon),
+    trong,
   ].join("");
   const kt = kiemTraHoaDon();
   $("dsLoi").innerHTML = kt.length ? kt.map((k) => `<li class="${k.loai}">${k.loai === "loi" ? "✘" : "⚠"} ${k.s}</li>`).join("")
@@ -467,7 +478,8 @@ function veBang() {
     document.body.appendChild(danhSachHIS);
   }
   const tp = +caiDat().thapPhan, p = PHIEU[phieuChon];
-  let html = `<tr><th>#</th><th>Tên hàng</th><th>Mã HIS</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá <span class="hoi" title="Giá gồm VAT, tính theo đơn vị nhỏ nhất = Thành tiền × (1 + VAT) ÷ Số lượng">?</span></th><th>Lô</th><th>HSD</th><th title="Đã kiểm tra mã và quy đổi">✓</th></tr>`;
+  // Cột theo đúng thứ tự bảng CHI TIẾT PHIẾU trên HIS
+  let html = `<tr><th>#</th><th>Mã Số</th><th>Tên thuốc - vật tư</th><th>ĐVT</th><th>Số ĐK</th><th>TT thầu</th><th>Lô SX</th><th>HSD</th><th>Số lượng</th><th>Đơn giá <span class="hoi" title="Giá gồm VAT, theo đơn vị nhỏ nhất = Thành tiền × (1 + VAT) ÷ Số lượng">?</span></th><th>Thành tiền</th><th title="Đã kiểm tra mã và quy đổi">✓</th><th></th></tr>`;
   p.dong.forEach((d, i) => {
     const goc = DONG[d._i], k = `${phieuChon}|${d._i}|`;
     const lechLon = d.lech !== null && Math.abs(d.lech) > 0.25;
@@ -480,18 +492,30 @@ function veBang() {
     ].filter(Boolean).join(" ");
     html += `<tr class="${lop}">
       <td>${i + 1}</td>
-      <td class="ten" onclick="batChiTiet(${d._i})" title="Bấm để xem / sửa chi tiết">${esc(d.his ? d.his.ten : d.ten_hang)} <span class="mo">${moRong.has(d._i) ? "▲" : "▼"}</span>${nhan ? "<br>" + nhan : ""}</td>
       ${d.his ? oCopy(d.his.ma, k + "ma") : "<td></td>"}
+      <td class="ten" onclick="batChiTiet(${d._i})" title="Bấm để xem / sửa chi tiết">${esc(d.his ? d.his.ten : d.ten_hang)} <span class="mo">${moRong.has(d._i) ? "▲" : "▼"}</span>${nhan ? "<br>" + nhan : ""}</td>
       ${oCopy(giaTriCot(d, "dvt"), k + "dvt")}
-      ${oCopy(soCopy(d.sl_nho), k + "sl", soVN(d.sl_nho))}
-      ${oCopy(soCopy(d.dg_sau, tp), k + "dg", soVN(d.dg_sau, tp))}
+      ${oCopy(d.so_dk, k + "dk")}
+      <td class="mo-cot"></td>
       ${oCopy(d.so_lo, k + "lo")}
       ${oCopy(d.han_dung, k + "hsd")}
+      ${oCopy(soCopy(d.sl_nho), k + "sl", soVN(d.sl_nho))}
+      ${oCopy(soCopy(d.dg_sau, tp), k + "dg", soVN(d.dg_sau, tp))}
+      ${oCopy(soCopy(d.tt_sau, 0), k + "tts", soVN(d.tt_sau))}
       <td style="text-align:center"><input type="checkbox" ${goc.xac_nhan ? "checked" : ""} ${d.his ? "" : "disabled"} onchange="xacNhan(${d._i}, this.checked)"></td>
+      ${oCopy(dongTab(d), k + "dong", "⧉")}
     </tr>`;
-    if (moRong.has(d._i)) html += `<tr class="chi-tiet"><td></td><td colspan="8">${chiTietDong(d, goc, tp)}</td></tr>`;
+    if (moRong.has(d._i)) html += `<tr class="chi-tiet"><td></td><td colspan="12">${chiTietDong(d, goc, tp)}</td></tr>`;
   });
   $("bangHang").innerHTML = html;
+}
+// Cả 1 dòng, các ô cách nhau bằng Tab, theo thứ tự cột của Copy cả bảng (⚙)
+function dongTab(d) {
+  const tp = +caiDat().thapPhan;
+  return caiDat().cot.split(",").map((s) => s.trim()).filter(Boolean).map((k) => {
+    const v = giaTriCot(d, k);
+    return typeof v === "number" ? soCopy(v, k === "dg_truoc" || k === "dg_sau" ? tp : k === "thanh_tien_sau" ? 0 : undefined) : String(v ?? "").replace(/\t|\n/g, " ");
+  }).join("\t");
 }
 function batChiTiet(i) { moRong.has(i) ? moRong.delete(i) : moRong.add(i); veBang(); }
 function chiTietDong(d, goc, tp) {
@@ -560,12 +584,7 @@ function canhBaoTruocXuat() {
 function saoChep() {
   if (!canhBaoTruocXuat()) return;
   const p = PHIEU[phieuChon];
-  const cot = caiDat().cot.split(",").map((s) => s.trim()).filter(Boolean);
-  const tp = +caiDat().thapPhan;
-  const dongTxt = p.dong.map((d) => cot.map((k) => {
-    const v = giaTriCot(d, k);
-    return typeof v === "number" ? soCopy(v, k === "dg_truoc" || k === "dg_sau" ? tp : undefined) : String(v).replace(/\t|\n/g, " ");
-  }).join("\t")).join("\r\n");
+  const dongTxt = p.dong.map(dongTab).join("\r\n");
   chepVao(dongTxt).then(() => baoNhanh(`Đã copy cả bảng ${p.dong.length} dòng`), () => alert("Không copy được, bấm lại lần nữa."));
 }
 

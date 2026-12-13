@@ -42,11 +42,14 @@ header button{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.5)
 .da-copy{color:#8a96a3!important}
 td.da-copy::after,div.da-copy b::after{content:" ✓";color:var(--luc);font-size:11px}
 /* tóm tắt đầu phiếu */
-.tom-tat{display:grid;grid-template-columns:2fr 1fr 1fr .7fr 1.2fr;gap:8px}
-.tom-tat>div{border:1px solid var(--vien);border-radius:8px;padding:8px 12px}
-.tom-tat label{display:block;font-size:12px;color:var(--xam)}
-.tom-tat b{font-size:16px}
-@media (max-width:820px){.tom-tat{grid-template-columns:1fr 1fr}.tom-tat>div:first-child{grid-column:1/-1}}
+/* đầu phiếu: xếp như HIS — nhãn bên trái, ô bên phải, 3 cột */
+.tom-tat{display:grid;grid-template-columns:auto 1.4fr auto 1.4fr auto 1fr;gap:6px 8px;align-items:center}
+.tom-tat label{font-size:13.5px;color:#1f2933;text-align:left;white-space:nowrap}
+.tom-tat>div{border:1px solid #9aa5b1;background:#fff;padding:5px 8px;min-height:32px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tom-tat>div.trong{border:none;background:none}
+.tom-tat b{font-size:15px;font-weight:600}
+@media (max-width:900px){.tom-tat{grid-template-columns:auto 1fr}.tom-tat label:empty,.tom-tat .trong{display:none}}
+td.mo-cot{background:#f3f5f8}
 .chon-phieu{display:flex;gap:6px;margin-bottom:10px}
 .chon-phieu:empty{display:none}
 ul.kt{list-style:none;padding:0;margin:12px 0 0}
@@ -183,7 +186,7 @@ dialog summary{cursor:pointer;font-weight:600;margin-top:16px}
     <input id="cdMST">
     <label>Số chữ số thập phân của đơn giá</label>
     <select id="cdThapPhan"><option>0</option><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
-    <label>Thứ tự cột khi "Copy cả bảng" <span class="hoi" title="Mã cột: ma, ten, dvt, so_dk, so_lo, han_dung, sl, dg_truoc (giá chưa VAT), dg_sau (giá gồm VAT), thanh_tien, thanh_tien_sau, vat">?</span></label>
+    <label>Thứ tự cột khi copy cả dòng / cả bảng <span class="hoi" title="Mã cột: ma, ten, dvt, so_dk, tt_thau (để trống), so_lo, han_dung, sl, dg_truoc (giá chưa VAT), dg_sau (giá gồm VAT), thanh_tien, thanh_tien_sau, vat">?</span></label>
     <input id="cdCot">
     <label>Mức suy nghĩ của AI</label>
     <select id="cdMuc"><option value="medium" selected>Vừa (khuyên dùng)</option><option value="high">Kỹ hơn (chậm và tốn hơn)</option></select>
