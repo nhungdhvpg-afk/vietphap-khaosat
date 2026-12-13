@@ -24,15 +24,19 @@ HIS BVST 6.0 (màn "Nhập hoá đơn (Dược)"), rồi **chấm điểm** ản
    không lên GitHub. Đổi máy / xóa dữ liệu trình duyệt thì nạp lại danh mục; thư viện quy đổi có thể lưu ra file
    (⚙ Cài đặt > Lưu thư viện ra file) rồi nạp lại.
 
-## B. Quy trình hằng ngày (nhân viên Dược)
+## B. Quy trình hằng ngày (nhân viên Dược) — 3 bước
 
-1. Kéo thả file **PDF hóa đơn** vào ô Bước 1 → **Đọc hóa đơn** (20–60 giây).
-2. Xem danh sách kiểm tra: chưa cấp số, sai MST người mua, NCC mới, tổng không khớp, nhiều mức thuế (phải tách phiếu),
-   mặt hàng chưa có trong HIS, ĐVT HIS chưa phải nhỏ nhất…
-3. Bảng hàng: dòng **vàng** cần xác nhận mã HIS / hệ số quy đổi, dòng **đỏ** là chưa có trong HIS hoặc giá lệch nhiều.
-   Đã xác nhận một lần thì lần sau cùng NCC + cùng tên hàng sẽ tự nhận.
-4. **Xuất Excel** hoặc **Copy bảng** để dán vào HIS. Mặt hàng chưa có mã nằm ở sheet "Tao moi HIS".
-5. Nhập xong, chụp màn hình phiếu trên HIS (Windows + Shift + S), dán vào Bước 4 (Ctrl + V) → **Chấm điểm**.
+1. **① Hóa đơn**: thả file PDF vào ô lớn (hoặc Ctrl + V ảnh chụp) — app tự đọc, 20–60 giây.
+2. **② Kiểm tra & nhập HIS**: 
+   - Hàng trên cùng: Đơn vị giao, Số HĐ, Ngày HĐ, Thuế, Tổng tiền. Bên dưới chỉ hiện các lỗi cần xử lý.
+   - **Bấm vào ô nào là copy ô đó**, sang HIS bấm Ctrl + V. Ô đã copy hiện dấu ✓ để biết đã dán tới đâu.
+   - Dòng **vàng**: bấm vào tên hàng để xem chi tiết (mã HIS, quy đổi, giá lần trước), đúng thì tick ✓.
+     Dòng **đỏ**: chưa có trong HIS / ĐVT chưa nhỏ nhất — tạo mã trên HIS trước.
+   - Hóa đơn nhiều mức thuế: chọn Phiếu 1 / Phiếu 2 ở trên cùng, nhập từng phiếu.
+3. **③ Chấm điểm**: chụp màn hình phiếu trên HIS (Windows + Shift + S), Ctrl + V vào ô — app tự chấm và báo
+   "✔ Đúng 100%" hoặc từng chỗ sai.
+
+Nút ⚙: cập nhật danh mục, lịch sử chấm điểm, tải Excel (dự phòng), cài đặt.
 
 ## C. Quy tắc tính giá đã đối chiếu với HIS thật
 

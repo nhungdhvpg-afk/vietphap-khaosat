@@ -107,8 +107,10 @@ function datDanhMuc(dm) {
   df.forEach((n, x) => TRONG_SO.set(x, Math.log(1 + N / n)));
   TRONG_SO_MAC_DINH = Math.log(1 + N / 1);
   if (danhSachHIS) { danhSachHIS.remove(); danhSachHIS = null; }
-  $("ttDanhMuc").textContent = DM.his.length ? `Danh mục HIS: ${DM.his.length} mặt hàng · cập nhật ${DM.cap_nhat}` : "⚠ Chưa có danh mục";
-  $("canhBaoDanhMuc").style.display = DM.his.length ? "none" : "block";
+  const cu = DM.ts && Date.now() - DM.ts > 35 * 864e5;
+  $("canhBaoDanhMuc").innerHTML = !DM.his.length ? "Máy này chưa có danh mục HIS. Bấm <b>⚙</b> → <b>Cập nhật danh mục</b>."
+    : cu ? "Danh mục đã cũ hơn 1 tháng. Bấm <b>⚙</b> → <b>Cập nhật danh mục</b>." : "";
+  $("canhBaoDanhMuc").classList.toggle("an", !!DM.his.length && !cu);
 }
 function docDanhMucDaLuu() { try { return JSON.parse(localStorage.getItem("vp_danh_muc") || "null"); } catch { return null; } }
 function timHIS(ten, soLuongKetQua = 5) {
@@ -243,8 +245,53 @@ let anhHIS = [];
 let HD = null;        // kết quả đọc hóa đơn
 let DONG = [];        // dòng đã xử lý (trước gộp)
 let PHIEU = [];       // các phiếu theo mức thuế: [{vat, dong:[...]}]
+let phieuChon = 0;    // phiếu đang xem / đang chấm
+let daCopy = new Set(); // các ô đã bấm copy (để nhân viên biết mình đã dán tới đâu)
+let moRong = new Set(); // các dòng đang mở chi tiết
+let henCham = null;
 
-// ================= GIAO DIỆN: FILE =================
+// ================= 3 BƯỚC =================
+function denBuoc(n) {
+  [1, 2, 3].forEach((i) => { $("buoc" + i).classList.toggle("an", i !== n); $("nutBuoc" + i).classList.toggle("chon", i === n); });
+  $("nutBuoc2").disabled = $("nutBuoc3").disabled = !HD;
+  window.scrollTo({ top: 0 });
+}
+function buocDangMo() { return [1, 2, 3].find((i) => !$("buoc" + i).classList.contains("an")); }
+
+// ================= BẤM LÀ COPY =================
+// Số chép sang HIS: không dấu phân cách nghìn, dấu phẩy thập phân (29999,97).
+function soCopy(v, tp) {
+  if (v === null || v === undefined || v === "" || isNaN(v)) return "";
+  return String(tp === undefined ? +v : lamTron(v, tp)).replace(".", ",");
+}
+function oCopy(v, k, hien, the = "td") {
+  if (v === "" || v === null || v === undefined) return `<${the}></${the}>`;
+  return `<${the} class="cp${daCopy.has(k) ? " da-copy" : ""}" data-v="${esc(v)}" data-k="${esc(k)}" title="Bấm để copy">${hien ?? esc(v)}</${the}>`;
+}
+// Chép chữ vào bộ nhớ copy; trình duyệt chặn cách mới thì dùng cách cũ (execCommand).
+function chepVao(txt) {
+  const cachCu = () => {
+    const t = document.createElement("textarea"); t.value = txt; t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select();
+    const ok = document.execCommand("copy"); t.remove();
+    if (!ok) throw new Error("copy");
+  };
+  return navigator.clipboard && window.isSecureContext ? navigator.clipboard.writeText(txt).catch(cachCu) : Promise.resolve().then(cachCu);
+}
+document.addEventListener("click", (e) => {
+  const o = e.target.closest("[data-v]");
+  if (!o || e.target.closest("input,select,button")) return;
+  chepVao(o.dataset.v).then(() => {
+    o.classList.add("da-copy"); if (o.dataset.k) daCopy.add(o.dataset.k);
+    baoNhanh("Đã copy: " + o.dataset.v);
+  }, () => alert("Không copy được, bấm lại lần nữa."));
+});
+function baoNhanh(s) {
+  const t = $("thongBao"); t.textContent = s; t.classList.add("hien");
+  clearTimeout(baoNhanh.h); baoNhanh.h = setTimeout(() => t.classList.remove("hien"), 1600);
+}
+
+// ================= FILE =================
 function ganVungTha(vung, input, khiCo) {
   vung.addEventListener("click", () => input.click());
   vung.addEventListener("dragover", (e) => { e.preventDefault(); vung.classList.add("keo"); });
@@ -252,43 +299,46 @@ function ganVungTha(vung, input, khiCo) {
   vung.addEventListener("drop", (e) => { e.preventDefault(); vung.classList.remove("keo"); khiCo([...e.dataTransfer.files]); });
   input.addEventListener("change", () => { khiCo([...input.files]); input.value = ""; });
 }
-ganVungTha($("thaHD"), $("fileHD"), (fs) => {
+function nhanHoaDon(fs) {
   const f = fs.find((x) => /pdf|image/.test(x.type) || /\.pdf$/i.test(x.name));
   if (!f) return alert("Hãy chọn file PDF hoặc ảnh hóa đơn.");
-  fileHD = f; veFileHD();
-});
-function veFileHD() {
-  $("dsHD").innerHTML = fileHD ? `<div class="f">📄 ${esc(fileHD.name)} <span class="x" onclick="fileHD=null;veFileHD()">✕</span></div>` : "";
-  $("nutDoc").disabled = !fileHD;
+  fileHD = f; docHoaDon();
 }
+ganVungTha($("thaHD"), $("fileHD"), nhanHoaDon);
 ganVungTha($("thaHIS"), $("fileHIS"), (fs) => themAnhHIS(fs.filter((x) => /image/.test(x.type))));
 document.addEventListener("paste", (e) => {
   const fs = [...(e.clipboardData?.items || [])].filter((i) => i.type.startsWith("image/")).map((i) => i.getAsFile());
-  if (!fs.length) return;
-  if ($("vungKQ").classList.contains("an")) { fileHD = new File([fs[0]], "anh-hoa-don.png", { type: fs[0].type }); veFileHD(); }
-  else themAnhHIS(fs.map((f, i) => new File([f], `anh-HIS-${anhHIS.length + i + 1}.png`, { type: f.type })));
+  if (!fs.length || $("manChinh").classList.contains("an")) return;
+  if (buocDangMo() === 1) nhanHoaDon([new File([fs[0]], "anh-hoa-don.png", { type: fs[0].type })]);
+  else if (buocDangMo() === 3) themAnhHIS(fs.map((f, i) => new File([f], `anh-HIS-${anhHIS.length + i + 1}.png`, { type: f.type })));
 });
-function themAnhHIS(fs) { anhHIS.push(...fs); veAnhHIS(); }
+function themAnhHIS(fs) {
+  if (!fs.length || !HD) return;
+  anhHIS.push(...fs); veAnhHIS();
+  // dán xong là tự chấm; phiếu dài dán liền nhiều ảnh thì chờ ảnh cuối
+  clearTimeout(henCham); henCham = setTimeout(chamDiem, 2000);
+}
 function veAnhHIS() {
-  $("dsHIS").innerHTML = anhHIS.map((f, i) => `<div class="f"><img src="${URL.createObjectURL(f)}"> Ảnh ${i + 1} <span class="x" onclick="anhHIS.splice(${i},1);veAnhHIS()">✕</span></div>`).join("");
-  $("nutCham").disabled = !anhHIS.length || !PHIEU.length;
+  $("dsHIS").innerHTML = anhHIS.map((f, i) => `<div class="f"><img src="${URL.createObjectURL(f)}"><span class="x" onclick="anhHIS.splice(${i},1);veAnhHIS()" title="Bỏ ảnh">✕</span></div>`).join("");
+  $("nutChamLai").classList.toggle("an", !anhHIS.length);
 }
 
 // ================= BƯỚC 1: ĐỌC HÓA ĐƠN =================
 async function docHoaDon() {
   if (!fileHD) return;
-  $("nutDoc").disabled = true; $("chayDoc").classList.add("hien");
+  $("thaHD").classList.add("an"); $("chayDoc").classList.add("hien");
+  $("tenFileDoc").textContent = fileHD.name;
   try {
     const khoi = await khoiNoiDung(fileHD);
     HD = await goiClaude([khoi, { type: "text", text: "Đọc hóa đơn này và trả về đúng khuôn JSON." }], "hoa_don");
+    phieuChon = 0; daCopy = new Set(); moRong = new Set();
+    anhHIS = []; veAnhHIS(); $("kqCham").innerHTML = "";
     xuLyHoaDon();
-    $("vungKQ").classList.remove("an");
-    $("kqCham").innerHTML = ""; anhHIS = []; veAnhHIS();
-    $("vungKQ").scrollIntoView({ behavior: "smooth" });
+    denBuoc(2);
   } catch (e) {
     alert(e.message);
   } finally {
-    $("nutDoc").disabled = false; $("chayDoc").classList.remove("hien");
+    $("thaHD").classList.remove("an"); $("chayDoc").classList.remove("hien");
   }
 }
 
@@ -317,48 +367,29 @@ function xuLyHoaDon() {
   tinhLai();
 }
 
-function veThongTinChung() {
-  const n = timNCC(HD.nguoi_ban_ten);
-  const o = (nhan, gt) => `<div class="o"><label>${nhan}</label><div>${gt || '<span class="mo">—</span>'}</div></div>`;
-  $("ttChung").innerHTML = [
-    o("Nhà cung cấp (Đơn vị giao)", esc(HD.nguoi_ban_ten) + "<br>" + (n ? `<span class="nhan n-luc">NCC quen · ${n.so_dong} dòng hàng năm nay</span>` : `<span class="nhan n-vang">NCC mới – chưa mua năm nay</span>`)),
-    o("MST nhà cung cấp", esc(HD.nguoi_ban_mst)),
-    o("Ký hiệu", esc(HD.ky_hieu)),
-    o("Số hóa đơn (Số HĐ trên HIS)", HD.so_hoa_don ? `<span style="font-size:17px">${esc(HD.so_hoa_don)}</span>` : '<span class="nhan n-do">Chưa cấp số</span>'),
-    o("Ngày hóa đơn (Ngày HĐ trên HIS)", `<span style="font-size:17px">${esc(ngayChuan(HD.ngay_hoa_don))}</span>`),
-    o("Người mua / MST", esc(HD.nguoi_mua_ten) + " · " + esc(HD.nguoi_mua_mst)),
-    o("Cộng tiền hàng (chưa VAT)", soVN(HD.tong_tien_hang)),
-    o("Tiền thuế GTGT", soVN(HD.tien_thue)),
-    o("Tổng thanh toán", `<span style="font-size:17px">${soVN(HD.tong_thanh_toan)}</span>`),
-  ].join("");
-}
+function veThongTinChung() {}
 
 function kiemTraHoaDon() {
   const kq = []; const cd = caiDat();
   const them = (loai, s) => kq.push({ loai, s });
-  if (!HD.so_hoa_don || !chiSo(HD.so_hoa_don)) them("loi", "Hóa đơn <b>chưa có số</b> (Chưa cấp số). Đề nghị NCC gửi bản hóa đơn đã cấp số trước khi nhập HIS.");
-  if (cd.mst && chiSo(HD.nguoi_mua_mst) !== chiSo(cd.mst)) them("loi", `MST người mua trên hóa đơn (${esc(HD.nguoi_mua_mst) || "trống"}) khác MST Việt Pháp (${esc(cd.mst)}).`);
-  if (!timNCC(HD.nguoi_ban_ten)) them("canh", "Nhà cung cấp chưa có trong sổ mua hàng năm nay – kiểm tra kỹ tên Đơn vị giao trên HIS.");
-  // từng dòng: SL x ĐG = TT
+  if (!chiSo(HD.so_hoa_don)) them("loi", "Hóa đơn <b>chưa cấp số</b> – đề nghị NCC gửi bản đã có số.");
+  if (cd.mst && chiSo(HD.nguoi_mua_mst) !== chiSo(cd.mst)) them("loi", `MST người mua sai: ${esc(HD.nguoi_mua_mst) || "trống"}.`);
   HD.dong.forEach((d, i) => {
-    if (d.don_gia && d.thanh_tien && Math.abs(d.so_luong * d.don_gia - d.thanh_tien - (d.chiet_khau ? -d.chiet_khau : 0)) > Math.max(2, d.thanh_tien * 0.0005) && !d.chiet_khau)
-      them("canh", `Dòng ${i + 1}: Số lượng × Đơn giá (${soVN(d.so_luong * d.don_gia, 0)}) khác Thành tiền (${soVN(d.thanh_tien)}). Xem lại hóa đơn gốc.`);
-    if (d.chiet_khau) them("canh", `Dòng ${i + 1} có chiết khấu ${soVN(d.chiet_khau)} – dùng Thành tiền sau chiết khấu để nhập.`);
+    if (d.don_gia && d.thanh_tien && !d.chiet_khau && Math.abs(d.so_luong * d.don_gia - d.thanh_tien) > Math.max(2, d.thanh_tien * 0.0005))
+      them("canh", `Dòng ${i + 1}: SL × đơn giá ≠ thành tiền – xem lại hóa đơn gốc.`);
+    if (d.chiet_khau) them("canh", `Dòng ${i + 1} có chiết khấu – đã dùng thành tiền sau chiết khấu.`);
   });
   const tong = HD.dong.reduce((s, d) => s + (d.thanh_tien || 0), 0);
   if (HD.tong_tien_hang !== null && Math.abs(tong - HD.tong_tien_hang + (HD.chiet_khau_tong || 0)) > HD.dong.length + 1)
-    them("loi", `Tổng các dòng (${soVN(tong, 0)}) không khớp Cộng tiền hàng (${soVN(HD.tong_tien_hang)}). AI có thể đọc sót – kiểm tra lại.`);
-  else them("dat", `Tổng các dòng khớp Cộng tiền hàng: ${soVN(tong, 0)} đ (${HD.dong.length} dòng).`);
-  const mucThue = [...new Set(DONG.map((d) => d.thue_suat))];
-  if (mucThue.length > 1) them("canh", `Hóa đơn có ${mucThue.length} mức thuế (${mucThue.map((x) => x + "%").join(", ")}). HIS chỉ có 1 ô Thuế cho mỗi phiếu → <b>nhập thành ${mucThue.length} phiếu</b>, mỗi phiếu một mức thuế.`);
-  const km = DONG.filter((d) => d.khuyen_mai);
-  if (km.length) them("canh", `Có ${km.length} dòng hàng khuyến mại. ${$("gopKM").checked ? "Đã gộp số lượng vào dòng cùng mặt hàng (giữ nguyên thành tiền)." : "Đang để thành dòng riêng giá 0."}`);
-  const chuaCo = PHIEU.flatMap((p) => p.dong).filter((d) => !d.his);
-  if (chuaCo.length) them("loi", `<b>${chuaCo.length} mặt hàng chưa có trong danh mục HIS</b>: ${chuaCo.map((d) => esc(d.ten_hang)).join("; ")}. Tạo mới trong thư viện HIS trước (file Excel có sheet "Tao moi HIS"), rồi chọn lại mã.`);
-  const dvtLon = PHIEU.flatMap((p) => p.dong).filter((d) => d.his && laDVTLon(d.his.dvt));
-  if (dvtLon.length) them("loi", `${dvtLon.length} mặt hàng trên HIS đang để ĐVT là <b>${[...new Set(dvtLon.map((d) => d.his.dvt))].join(", ")}</b> – chưa phải đơn vị nhỏ nhất: ${dvtLon.map((d) => esc(d.his.ten)).join("; ")}. Theo nguyên tắc phải tạo mã HIS với đơn vị nhỏ nhất (Cái, Viên…) rồi nhập theo mã đó.`);
-  const chuaXN = PHIEU.flatMap((p) => p.dong).filter((d) => d.his && !d.xac_nhan);
-  if (chuaXN.length) them("canh", `${chuaXN.length} dòng cần xác nhận mã HIS / hệ số quy đổi (dòng nền vàng).`);
+    them("loi", `Tổng các dòng ${soVN(tong, 0)} ≠ cộng tiền hàng ${soVN(HD.tong_tien_hang)} – AI có thể đọc sót.`);
+  if (PHIEU.length > 1) them("canh", `Có ${PHIEU.length} mức thuế → nhập <b>${PHIEU.length} phiếu riêng</b> trên HIS.`);
+  const ds = PHIEU.flatMap((p) => p.dong);
+  const chuaCo = ds.filter((d) => !d.his).length;
+  if (chuaCo) them("loi", `${chuaCo} mặt hàng <b>chưa có trong HIS</b> (dòng đỏ) – tạo mã trước.`);
+  const dvtLon = ds.filter((d) => d.his && laDVTLon(d.his.dvt)).length;
+  if (dvtLon) them("loi", `${dvtLon} mã HIS chưa dùng đơn vị nhỏ nhất (dòng đỏ).`);
+  const chuaXN = ds.filter((d) => d.his && !DONG[d._i].xac_nhan).length;
+  if (chuaXN) them("canh", `${chuaXN} dòng vàng: bấm vào tên để kiểm tra, rồi tick ✓.`);
   if (HD.ghi_chu) them("canh", "AI ghi chú: " + esc(HD.ghi_chu));
   return kq;
 }
@@ -406,58 +437,80 @@ function tinhLai() {
   const nhom = new Map();
   ds.forEach((d) => { if (!nhom.has(d.thue_suat)) nhom.set(d.thue_suat, []); nhom.get(d.thue_suat).push(d); });
   PHIEU = [...nhom.entries()].map(([vat, dong], i) => ({ vat, dong, ten: `Phiếu ${i + 1} – thuế ${vat}%` }));
-  veBang();
-  const kt = kiemTraHoaDon();
-  $("dsKiemTra").innerHTML = kt.map((k) => `<li class="${k.loai}">${k.loai === "dat" ? "✔" : k.loai === "loi" ? "✘" : "⚠"} ${k.s}</li>`).join("");
-  const opt = PHIEU.map((p, i) => `<option value="${i}">${p.ten} (${p.dong.length} dòng)</option>`).join("");
-  $("chonPhieuCopy").innerHTML = opt; $("phieuCham").innerHTML = opt;
-  $("chonPhieuCopy").classList.toggle("an", PHIEU.length < 2); $("nhanPhieuCham").classList.toggle("an", PHIEU.length < 2);
-  veAnhHIS();
+  if (phieuChon >= PHIEU.length) phieuChon = 0;
+  veBuoc2();
 }
 
-// ================= VẼ BẢNG =================
+// ================= VẼ BƯỚC 2 =================
+function chonPhieu(i) { phieuChon = i; veBuoc2(); }
+function veBuoc2() {
+  const p = PHIEU[phieuChon];
+  const nutPhieu = PHIEU.length > 1 ? PHIEU.map((x, i) => `<button class="${i === phieuChon ? "chon" : "phu"}" onclick="chonPhieu(${i})">Phiếu ${i + 1} · thuế ${x.vat}%</button>`).join("") : "";
+  $("chonPhieu").innerHTML = nutPhieu; $("chonPhieu3").innerHTML = nutPhieu;
+  const tong = p.dong.reduce((s, d) => s + d.tt_sau, 0);
+  const ncc = timNCC(HD.nguoi_ban_ten);
+  const o = (nhan, v, hien, k, phu = "") => oCopy(v, k, `<label>${nhan}</label><b>${hien}</b>${phu}`, "div");
+  $("tomTat").innerHTML = [
+    o("Đơn vị giao", HD.nguoi_ban_ten, esc(HD.nguoi_ban_ten), "ncc", ncc ? "" : ' <span class="nhan n-vang">NCC mới</span>'),
+    HD.so_hoa_don ? o("Số HĐ", HD.so_hoa_don, esc(HD.so_hoa_don), "so") : '<div><label>Số HĐ</label><b class="sai">Chưa cấp số</b></div>',
+    o("Ngày HĐ", ngayChuan(HD.ngay_hoa_don), esc(ngayChuan(HD.ngay_hoa_don)), "ngay"),
+    o("Thuế (%)", String(p.vat), p.vat + "%", "thue" + phieuChon),
+    o("Tổng tiền (gồm VAT)", soCopy(tong, 0), soVN(tong), "tong" + phieuChon),
+  ].join("");
+  const kt = kiemTraHoaDon();
+  $("dsLoi").innerHTML = kt.length ? kt.map((k) => `<li class="${k.loai}">${k.loai === "loi" ? "✘" : "⚠"} ${k.s}</li>`).join("")
+    : '<li class="dat">✔ Hóa đơn hợp lệ, tổng tiền khớp.</li>';
+  veBang();
+}
 function veBang() {
   if (!danhSachHIS) {
     danhSachHIS = document.createElement("datalist"); danhSachHIS.id = "dlHIS";
     danhSachHIS.innerHTML = HIS.map((h) => `<option value="${esc(h.ma)}">${esc(h.ten)} · ${esc(h.dvt)}</option>`).join("");
     document.body.appendChild(danhSachHIS);
   }
-  const tp = +caiDat().thapPhan;
-  let html = `<tr><th>#</th><th>Tên hàng trên hóa đơn</th><th>ĐVT HĐ</th><th>SL HĐ</th><th>Đơn giá HĐ</th><th>Thành tiền (chưa VAT)</th><th>VAT</th><th>Lô / HSD</th>
-    <th class="his">Mã HIS</th><th class="his">Tên trên HIS</th><th class="his">ĐVT nhỏ nhất</th><th class="his">Hệ số</th><th class="his">SL nhỏ nhất</th><th class="his">Đơn giá chưa VAT</th><th class="his">Đơn giá gồm VAT</th><th>So giá nhập cũ</th><th>Xác nhận</th></tr>`;
-  PHIEU.forEach((p, ip) => {
-    if (PHIEU.length > 1) html += `<tr><td colspan="17" style="background:#dfe9f5;font-weight:700">${p.ten}</td></tr>`;
-    p.dong.forEach((d, i) => {
-      const goc = DONG[d._i];
-      const lechLon = d.lech !== null && Math.abs(d.lech) > 0.25;
-      const lop = !d.his || lechLon || laDVTLon(d.his.dvt) ? "r-do" : !d.xac_nhan ? "r-vang" : "";
-      const uv = goc.ung_vien.map((u) => `<option value="${esc(u.h.ma)}" ${d.his && d.his.ma === u.h.ma ? "selected" : ""}>${esc(u.h.ma)} · ${esc(u.h.ten)} (${esc(u.h.dvt)}) ${Math.round(u.d * 100)}%</option>`).join("");
-      const daCoTrongUV = d.his && goc.ung_vien.some((u) => u.h.ma === d.his.ma);
-      html += `<tr class="${lop}">
-        <td>${i + 1}</td>
-        <td>${esc(d.ten_hang)}${d.sl_km ? `<br><span class="nhan n-xanh">+ ${soVN(d.sl_km)} ${esc(d.dvt)} khuyến mại</span>` : d.khuyen_mai ? '<br><span class="nhan n-xanh">Khuyến mại</span>' : ""}
-          ${goc.mua_truoc ? `<div class="mo">Lần trước (${esc(goc.mua_truoc.ngay)}): ${soVN(goc.mua_truoc.gia)}đ/${esc(goc.mua_truoc.dvt)}</div>` : ""}</td>
-        <td>${esc(d.dvt)}</td><td class="so">${soVN(goc.so_luong)}</td><td class="so">${soVN(d.don_gia)}</td><td class="so">${soVN(d.thanh_tien)}</td><td class="so">${d.thue_suat}%</td>
-        <td>${esc(d.so_lo)}${d.han_dung ? "<br>" + esc(d.han_dung) : ""}</td>
-        <td class="his" style="min-width:190px">
-          <select onchange="doiMa(${d._i}, this.value)">
-            ${uv}${d.his && !daCoTrongUV ? `<option value="${esc(d.his.ma)}" selected>${esc(d.his.ma)} · ${esc(d.his.ten)}</option>` : ""}
-            <option value="" ${!d.his ? "selected" : ""}>— Chưa có trong HIS / chọn khác —</option>
-          </select>
-          <input list="dlHIS" placeholder="Gõ mã hoặc tìm tên…" style="margin-top:3px" onchange="doiMa(${d._i}, this.value)">
-        </td>
-        <td class="his">${d.his ? esc(d.his.ten) : '<span class="nhan n-do">Chưa có – cần tạo mới</span>'}</td>
-        <td class="his">${d.his ? `<b>${esc(d.his.dvt)}</b>${laDVTLon(d.his.dvt) ? '<br><span class="nhan n-do">Chưa phải ĐV nhỏ nhất</span>' : ""}` : esc(goc.dvt_nho_nhat_goi_y)}</td>
-        <td class="his"><input class="hs" type="number" min="0" step="any" value="${goc.he_so}" onchange="doiHeSo(${d._i}, this.value)"><div class="mo">${esc(goc.nguon_hs)}</div></td>
-        <td class="his so"><b>${soVN(d.sl_nho)}</b></td>
-        <td class="his so"><b>${soVN(d.dg_truoc, tp)}</b></td>
-        <td class="his so">${soVN(d.dg_sau, tp)}</td>
-        <td class="so">${d.lech === null ? '<span class="mo">chưa có</span>' : `${soVN(d.gia_cu, 2)}<br><span class="${Math.abs(d.lech) > 0.25 ? "sai" : "mo"}">${d.lech > 0 ? "+" : ""}${Math.round(d.lech * 100)}%</span>`}</td>
-        <td style="text-align:center"><input type="checkbox" style="width:auto" ${goc.xac_nhan ? "checked" : ""} ${d.his ? "" : "disabled"} onchange="xacNhan(${d._i}, this.checked)"></td>
-      </tr>`;
-    });
+  const tp = +caiDat().thapPhan, p = PHIEU[phieuChon];
+  let html = `<tr><th>#</th><th>Tên hàng</th><th>Mã HIS</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá <span class="hoi" title="Giá gồm VAT, tính theo đơn vị nhỏ nhất = Thành tiền × (1 + VAT) ÷ Số lượng">?</span></th><th>Lô</th><th>HSD</th><th title="Đã kiểm tra mã và quy đổi">✓</th></tr>`;
+  p.dong.forEach((d, i) => {
+    const goc = DONG[d._i], k = `${phieuChon}|${d._i}|`;
+    const lechLon = d.lech !== null && Math.abs(d.lech) > 0.25;
+    const lop = !d.his || laDVTLon(d.his.dvt) ? "r-do" : !goc.xac_nhan || lechLon ? "r-vang" : "";
+    const nhan = [
+      !d.his ? '<span class="nhan n-do">Chưa có trong HIS</span>' : "",
+      d.his && laDVTLon(d.his.dvt) ? '<span class="nhan n-do">ĐVT chưa nhỏ nhất</span>' : "",
+      lechLon ? `<span class="nhan n-vang">Giá ${d.lech > 0 ? "+" : ""}${Math.round(d.lech * 100)}% so với lần trước</span>` : "",
+      d.sl_km ? `<span class="nhan n-xanh">gồm ${soVN(d.sl_km)} ${esc(d.dvt)} KM</span>` : "",
+    ].filter(Boolean).join(" ");
+    html += `<tr class="${lop}">
+      <td>${i + 1}</td>
+      <td class="ten" onclick="batChiTiet(${d._i})" title="Bấm để xem / sửa chi tiết">${esc(d.his ? d.his.ten : d.ten_hang)} <span class="mo">${moRong.has(d._i) ? "▲" : "▼"}</span>${nhan ? "<br>" + nhan : ""}</td>
+      ${d.his ? oCopy(d.his.ma, k + "ma") : "<td></td>"}
+      ${oCopy(giaTriCot(d, "dvt"), k + "dvt")}
+      ${oCopy(soCopy(d.sl_nho), k + "sl", soVN(d.sl_nho))}
+      ${oCopy(soCopy(d.dg_sau, tp), k + "dg", soVN(d.dg_sau, tp))}
+      ${oCopy(d.so_lo, k + "lo")}
+      ${oCopy(d.han_dung, k + "hsd")}
+      <td style="text-align:center"><input type="checkbox" ${goc.xac_nhan ? "checked" : ""} ${d.his ? "" : "disabled"} onchange="xacNhan(${d._i}, this.checked)"></td>
+    </tr>`;
+    if (moRong.has(d._i)) html += `<tr class="chi-tiet"><td></td><td colspan="8">${chiTietDong(d, goc, tp)}</td></tr>`;
   });
   $("bangHang").innerHTML = html;
+}
+function batChiTiet(i) { moRong.has(i) ? moRong.delete(i) : moRong.add(i); veBang(); }
+function chiTietDong(d, goc, tp) {
+  const uv = goc.ung_vien.map((u) => `<option value="${esc(u.h.ma)}" ${d.his && d.his.ma === u.h.ma ? "selected" : ""}>${esc(u.h.ma)} · ${esc(u.h.ten)} (${esc(u.h.dvt)}) ${Math.round(u.d * 100)}%</option>`).join("");
+  const coTrongUV = d.his && goc.ung_vien.some((u) => u.h.ma === d.his.ma);
+  const dvtNho = d.his ? d.his.dvt : goc.dvt_nho_nhat_goi_y || "đơn vị nhỏ nhất";
+  const k = `${phieuChon}|${d._i}|`;
+  return `<div class="luoi-ct">
+    <div><label>Trên hóa đơn</label>${esc(d.ten_hang)}<br>${soVN(goc.so_luong)} ${esc(d.dvt)} × ${soVN(d.don_gia)} = ${soVN(d.thanh_tien)} đ · VAT ${d.thue_suat}%</div>
+    <div><label>Mã HIS</label>
+      <select onchange="doiMa(${d._i}, this.value)">${uv}${d.his && !coTrongUV ? `<option value="${esc(d.his.ma)}" selected>${esc(d.his.ma)} · ${esc(d.his.ten)}</option>` : ""}<option value="" ${!d.his ? "selected" : ""}>— Chưa có trong HIS —</option></select>
+      <input list="dlHIS" placeholder="Gõ mã hoặc tên khác…" onchange="doiMa(${d._i}, this.value)"></div>
+    <div><label>1 ${esc(d.dvt)} = ? ${esc(dvtNho)}</label><input class="hs" type="number" min="0" step="any" value="${goc.he_so}" onchange="doiHeSo(${d._i}, this.value)"> <span class="mo">${esc(goc.nguon_hs)}</span></div>
+    <div><label>Đơn giá chưa VAT · Thành tiền</label>${oCopy(soCopy(d.dg_truoc, tp), k + "dgt", soVN(d.dg_truoc, tp), "span")} · ${oCopy(soCopy(d.thanh_tien), k + "tt", soVN(d.thanh_tien), "span")}</div>
+    <div><label>Giá lần nhập trước</label>${d.lech === null ? "Chưa có" : `${soVN(d.gia_cu, 2)} (${d.lech > 0 ? "+" : ""}${Math.round(d.lech * 100)}%)`}${goc.mua_truoc ? `<br><span class="mo">MISA ${esc(goc.mua_truoc.ngay)}: ${soVN(goc.mua_truoc.gia)}đ/${esc(goc.mua_truoc.dvt)}</span>` : ""}</div>
+    ${!d.his ? `<div><label>Để tạo mã mới trên HIS</label>Quy cách: ${esc(d.quy_cach) || "—"} · Nước SX: ${esc(d.nuoc_sx) || "—"} · Số ĐK: ${d.so_dk ? oCopy(d.so_dk, k + "dk", null, "span") : "—"}</div>` : ""}
+  </div>`;
 }
 function doiMa(i, ma) {
   const d = DONG[i];
@@ -494,23 +547,20 @@ function giaTriCot(d, k) {
 }
 function canhBaoTruocXuat() {
   const ds = PHIEU.flatMap((p) => p.dong);
-  const thieu = ds.filter((d) => !d.his).length, chua = ds.filter((d) => d.his && !d.xac_nhan).length;
+  const thieu = ds.filter((d) => !d.his).length, chua = ds.filter((d) => d.his && !DONG[d._i].xac_nhan).length;
   if (thieu || chua) return confirm(`Còn ${thieu} mặt hàng chưa có mã HIS và ${chua} dòng chưa xác nhận.\nVẫn tiếp tục?`);
   return true;
 }
 function saoChep() {
   if (!canhBaoTruocXuat()) return;
-  const p = PHIEU[+$("chonPhieuCopy").value || 0];
+  const p = PHIEU[phieuChon];
   const cot = caiDat().cot.split(",").map((s) => s.trim()).filter(Boolean);
   const tp = +caiDat().thapPhan;
   const dongTxt = p.dong.map((d) => cot.map((k) => {
     const v = giaTriCot(d, k);
-    return typeof v === "number" ? String(k === "dg_truoc" || k === "dg_sau" ? lamTron(v, tp) : v).replace(".", ",") : String(v).replace(/\t|\n/g, " ");
+    return typeof v === "number" ? soCopy(v, k === "dg_truoc" || k === "dg_sau" ? tp : undefined) : String(v).replace(/\t|\n/g, " ");
   }).join("\t")).join("\r\n");
-  navigator.clipboard.writeText(dongTxt).then(
-    () => { $("ttCopy").textContent = `Đã copy ${p.dong.length} dòng (${cot.map((k) => TEN_COT[k] || k).join(" | ")}). Sang HIS bấm vào ô đầu tiên rồi Ctrl+V.`; },
-    () => alert("Không copy được. Hãy dùng nút Xuất Excel.")
-  );
+  chepVao(dongTxt).then(() => baoNhanh(`Đã copy cả bảng ${p.dong.length} dòng`), () => alert("Không copy được, bấm lại lần nữa."));
 }
 
 function xuatExcel() {
@@ -606,9 +656,10 @@ function taiXuong(blob, ten) {
 // ================= BƯỚC 4: CHẤM ĐIỂM =================
 function gan(a, b, tuyet, tuongDoi) { if (a === null || a === undefined || b === null || b === undefined || isNaN(a) || isNaN(b)) return false; return Math.abs(a - b) <= Math.max(tuyet, Math.abs(b) * tuongDoi); }
 async function chamDiem() {
-  const p = PHIEU[+$("phieuCham").value || 0];
+  clearTimeout(henCham);
+  const p = PHIEU[phieuChon];
   if (!p || !anhHIS.length) return;
-  $("nutCham").disabled = true; $("chayCham").classList.add("hien");
+  $("nutChamLai").disabled = true; $("chayCham").classList.add("hien"); $("kqCham").innerHTML = "";
   try {
     const noiDung = [];
     for (const f of anhHIS) noiDung.push(await khoiNoiDung(f));
@@ -616,7 +667,7 @@ async function chamDiem() {
     const S = await goiClaude(noiDung, "man_hinh_his");
     veKetQuaCham(soSanh(p, S), S, p);
   } catch (e) { alert(e.message); }
-  finally { $("nutCham").disabled = false; $("chayCham").classList.remove("hien"); }
+  finally { $("nutChamLai").disabled = false; $("chayCham").classList.remove("hien"); }
 }
 
 function soSanh(p, S) {
@@ -670,18 +721,13 @@ function veKetQuaCham(muc, S, p) {
   const khongThay = muc.filter((m) => m.khongThay);
   const sai = tinh.filter((m) => !m.dung);
   const datHet = sai.length === 0 && khongThay.length === 0;
-  let html = `<div class="ket-qua">
-    <div class="diem ${datHet ? "ok" : "sai"}">${diem}%</div>
-    <div><div style="font-size:16px;font-weight:700" class="${datHet ? "ok" : "sai"}">${datHet ? "✔ Đã nhập chính xác 100%" : sai.length ? `✘ Có ${sai.length} chỗ sai` : "⚠ Chưa kiểm tra đủ"}</div>
-    <div class="mo">${dung}/${tinh.length} ô đúng${khongThay.length ? ` · ${khongThay.length} ô không nhìn thấy trên ảnh (chụp thêm ảnh có các cột đó)` : ""}</div></div></div>`;
-  if (sai.length) html += `<ul class="kt">${sai.map((m) => `<li class="loi">✘ <b>${esc(m.nhom)}</b> – ${esc(m.ten)}: cần <b>${esc(m.mongDoi)}</b>, trên HIS đang là <b>${esc(m.thucTe || "(trống)")}</b></li>`).join("")}</ul>`;
-  if (khongThay.length) html += `<ul class="kt">${khongThay.map((m) => `<li class="canh">⚠ <b>${esc(m.nhom)}</b> – ${esc(m.ten)}: không nhìn thấy trên ảnh (cần ${esc(m.mongDoi)})</li>`).join("")}</ul>`;
-  if (S.ghi_chu) html += `<div class="mo" style="margin-top:6px">AI ghi chú về ảnh: ${esc(S.ghi_chu)}</div>`;
-  html += `<details style="margin-top:10px"><summary>Xem bảng đối chiếu đầy đủ</summary><div class="cuon"><table><tr><th>Phần</th><th>Ô</th><th>Phải là</th><th>Trên HIS</th><th>Kết quả</th></tr>${muc.map((m) => `<tr><td>${esc(m.nhom)}</td><td>${esc(m.ten)}</td><td>${esc(m.mongDoi)}</td><td>${esc(m.thucTe)}</td><td>${m.khongThay ? '<span class="nhan n-vang">Không thấy</span>' : m.dung ? '<span class="nhan n-luc">Đúng</span>' : '<span class="nhan n-do">Sai</span>'}</td></tr>`).join("")}</table></div></details>`;
+  let html = `<div class="ket-qua ${datHet ? "ok" : "sai"}">${datHet ? "✔ Đúng 100%" : sai.length ? `✘ Sai ${sai.length} chỗ` : "⚠ Chưa thấy đủ"}<span>${diem}%</span></div>`;
+  if (sai.length) html += `<ul class="kt">${sai.map((m) => `<li class="loi"><b>${esc(m.nhom)}</b> – ${esc(m.ten)}: cần <b>${esc(m.mongDoi)}</b>, HIS đang là <b>${esc(m.thucTe || "(trống)")}</b></li>`).join("")}</ul>`;
+  if (khongThay.length) html += `<ul class="kt"><li class="canh">Ảnh chưa thấy: ${khongThay.map((m) => esc(m.ten) + (m.nhom.startsWith("Dòng") ? ` (${esc(m.nhom.split(":")[0])})` : "")).join(", ")} – dán thêm ảnh có các cột này.</li></ul>`;
+  html += `<details class="mo" style="margin-top:8px"><summary>Xem tất cả ${muc.length} ô</summary><div class="cuon"><table><tr><th>Phần</th><th>Ô</th><th>Phải là</th><th>Trên HIS</th><th></th></tr>${muc.map((m) => `<tr><td>${esc(m.nhom)}</td><td>${esc(m.ten)}</td><td>${esc(m.mongDoi)}</td><td>${esc(m.thucTe)}</td><td>${m.khongThay ? "?" : m.dung ? "✔" : "✘"}</td></tr>`).join("")}</table></div></details>`;
   $("kqCham").innerHTML = html;
-  // lưu lịch sử
   const ls = JSON.parse(localStorage.getItem("vp_lich_su") || "[]");
-  ls.unshift({ luc: new Date().toLocaleString("vi-VN"), nv: $("tenNV").value.trim(), ncc: HD.nguoi_ban_ten, so: HD.so_hoa_don, ngay: ngayChuan(HD.ngay_hoa_don), phieu: p.ten, so_dong: p.dong.length, diem, sai: sai.length, khong_thay: khongThay.length, chi_tiet: sai.map((m) => `${m.nhom} – ${m.ten}: cần ${m.mongDoi}, HIS ${m.thucTe || "trống"}`).join(" | ") });
+  ls.unshift({ luc: new Date().toLocaleString("vi-VN"), nv: $("tenTK").textContent, ncc: HD.nguoi_ban_ten, so: HD.so_hoa_don, ngay: ngayChuan(HD.ngay_hoa_don), phieu: p.ten, so_dong: p.dong.length, diem, sai: sai.length, khong_thay: khongThay.length, chi_tiet: sai.map((m) => `${m.nhom} – ${m.ten}: cần ${m.mongDoi}, HIS ${m.thucTe || "trống"}`).join(" | ") });
   localStorage.setItem("vp_lich_su", JSON.stringify(ls.slice(0, 2000)));
 }
 
@@ -691,12 +737,14 @@ function moCaiDat() {
   $("cdMST").value = cd.mst;
   $("cdThapPhan").value = cd.thapPhan; $("cdCot").value = cd.cot; $("cdMuc").value = cd.muc;
   $("soHoc").textContent = Object.keys(thuVien()).length;
+  $("ttCapNhat").textContent = DM.his.length ? `Đang có ${DM.his.length} mặt hàng HIS · cập nhật ${DM.cap_nhat}` : "Chưa có danh mục.";
+  $("nutExcel").disabled = !HD;
   $("hopCaiDat").showModal();
 }
 function luuCaiDat() {
   const cd = { mst: $("cdMST").value.trim(), thapPhan: $("cdThapPhan").value, cot: $("cdCot").value.trim() || MAC_DINH.cot, muc: $("cdMuc").value };
   localStorage.setItem("vp_cai_dat", JSON.stringify(cd));
-  $("hopCaiDat").close();
+  baoNhanh("Đã lưu cài đặt");
   if (HD) tinhLai();
 }
 function xuatThuVien() { taiXuong(new Blob([JSON.stringify(thuVien(), null, 1)], { type: "application/json" }), `thu_vien_quy_doi_${new Date().toISOString().slice(0, 10)}.json`); }
@@ -723,6 +771,4 @@ function xuatLichSu() {
 }
 function xoaLichSu() { if (confirm("Xóa toàn bộ lịch sử chấm điểm trên máy này? Nên Xuất Excel lưu lại trước.")) { localStorage.removeItem("vp_lich_su"); moLichSu(); } }
 
-// ================= KHỞI ĐỘNG =================
-$("tenNV").value = localStorage.getItem("vp_ten_nv") || "";
-$("tenNV").addEventListener("change", () => localStorage.setItem("vp_ten_nv", $("tenNV").value.trim()));
+// Khởi động (đăng nhập, nạp danh mục) nằm ở danh-muc.js

@@ -36,6 +36,7 @@ async function vaoApp() {
   $("manDangNhap").classList.add("an");
   $("manChinh").classList.remove("an");
   $("nutDangXuat").classList.remove("an");
+  $("nutCaiDat").classList.remove("an");
   $("tenTK").textContent = (j.me && j.me.email) || "";
   datDanhMuc(docDanhMucDaLuu());
 }
@@ -139,6 +140,7 @@ async function capNhatDanhMuc(fileList) {
     }
   }
   const dm = {
+    ts: Date.now(),
     cap_nhat: new Date().toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }),
     his: [...his.values()].sort((a, b) => a.ten.localeCompare(b.ten, "vi")),
     ncc: [...ncc.values()].sort((a, b) => b.so_dong - a.so_dong),
@@ -163,7 +165,6 @@ $("fileDanhMuc").addEventListener("change", async (e) => {
   }
   e.target.value = "";
 });
-function moDanhMuc() { $("ttCapNhat").textContent = DM.his.length ? `Danh mục hiện tại: ${DM.his.length} mặt hàng HIS · cập nhật ${DM.cap_nhat}` : "Chưa có danh mục."; $("hopDanhMuc").showModal(); }
 
 // ================= KHỞI ĐỘNG =================
 (async () => {
