@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhập hóa đơn HIS — Việt Pháp</title>
+<style>
+:root{--xanh:#0b5ea8;--xanh-nhat:#e8f1fb;--do:#c62828;--do-nhat:#fdecea;--vang:#a86b00;--vang-nhat:#fff6e0;--luc:#1b7f3b;--luc-nhat:#e7f6ec;--xam:#5f6b7a;--vien:#d5dce5;--nen:#f5f7fa}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Arial,sans-serif;font-size:14px;color:#1f2933;background:var(--nen)}
+header{background:var(--xanh);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:600}
+header .phu{opacity:.85;font-size:12.5px}
+header .phai{margin-left:auto;display:flex;gap:8px;align-items:center}
+main{max-width:1500px;margin:0 auto;padding:16px 20px 60px}
+.the{background:#fff;border:1px solid var(--vien);border-radius:8px;padding:16px 18px;margin-bottom:16px}
+.the h2{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+.buoc{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--xanh);color:#fff;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+button{font:inherit;border:1px solid var(--xanh);background:var(--xanh);color:#fff;padding:7px 14px;border-radius:6px;cursor:pointer}
+button.phu{background:#fff;color:var(--xanh)}
+button.nho{padding:3px 9px;font-size:12.5px}
+button:disabled{opacity:.5;cursor:not-allowed}
+header button{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.5)}
+.vung-tha{border:2px dashed #9fb3c8;border-radius:8px;padding:22px;text-align:center;color:var(--xam);background:#fafcff;cursor:pointer}
+.vung-tha.keo{background:var(--xanh-nhat);border-color:var(--xanh)}
+.vung-tha b{color:var(--xanh)}
+.ds-file{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ds-file .f{background:var(--xanh-nhat);border-radius:14px;padding:3px 10px;font-size:12.5px;display:flex;gap:6px;align-items:center}
+.ds-file .f img{height:34px;border-radius:3px}
+.ds-file .f span.x{cursor:pointer;color:var(--do);font-weight:700}
+.hang{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.luoi{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 18px}
+.luoi .o label{display:block;font-size:12px;color:var(--xam)}
+.luoi .o div{font-weight:600}
+.nhan{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600}
+.n-luc{background:var(--luc-nhat);color:var(--luc)}.n-do{background:var(--do-nhat);color:var(--do)}.n-vang{background:var(--vang-nhat);color:var(--vang)}.n-xanh{background:var(--xanh-nhat);color:var(--xanh)}
+ul.kt{list-style:none;padding:0;margin:12px 0 0}
+ul.kt li{padding:6px 10px;border-radius:6px;margin-bottom:5px}
+ul.kt li.loi{background:var(--do-nhat);color:var(--do)}ul.kt li.canh{background:var(--vang-nhat);color:#7a4f00}ul.kt li.dat{background:var(--luc-nhat);color:var(--luc)}
+.cuon{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid var(--vien);padding:5px 7px;vertical-align:top}
+th{background:#eef2f7;font-weight:600;text-align:left;white-space:nowrap;position:sticky;top:0}
+td.so{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th.his,td.his{background:#f3f8ff}
+tr.r-do td{background:var(--do-nhat)!important}tr.r-vang td{background:var(--vang-nhat)!important}
+td input,td select{font:inherit;width:100%;padding:3px 5px;border:1px solid var(--vien);border-radius:4px}
+td input.hs{width:70px;text-align:right}
+.mo{color:var(--xam);font-size:12px}
+.diem{font-size:44px;font-weight:700;line-height:1}
+.ket-qua{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+.ok{color:var(--luc)}.sai{color:var(--do)}
+dialog{border:none;border-radius:10px;padding:0;max-width:640px;width:94%}
+dialog .nd{padding:18px 20px}
+dialog h3{margin:0 0 12px}
+dialog label{display:block;margin:10px 0 3px;font-weight:600;font-size:13px}
+dialog input,dialog select,dialog textarea{width:100%;font:inherit;padding:6px 8px;border:1px solid var(--vien);border-radius:5px}
+dialog .chan{background:var(--nen);padding:12px 20px;display:flex;gap:8px;justify-content:flex-end}
+.dang-chay{display:none;align-items:center;gap:8px;color:var(--xanh);font-weight:600}
+.dang-chay.hien{display:flex}
+.xoay{width:18px;height:18px;border:3px solid var(--xanh-nhat);border-top-color:var(--xanh);border-radius:50%;animation:x 1s linear infinite}
+@keyframes x{to{transform:rotate(360deg)}}
+.an{display:none!important}
+.tab{display:flex;gap:4px;margin-bottom:-1px}
+.tab button{background:#fff;color:var(--xam);border-color:var(--vien);border-bottom:none;border-radius:6px 6px 0 0}
+.tab button.chon{color:var(--xanh);font-weight:700}
+.dang-nhap{max-width:380px;margin:70px auto;background:#fff;border:1px solid var(--vien);border-radius:10px;padding:26px}
+.dang-nhap h2{margin:0 0 4px;color:var(--xanh)}
+.dang-nhap input{width:100%;padding:8px 10px;border:1px solid var(--vien);border-radius:6px;font:inherit;margin:4px 0 10px}
+.loi{background:var(--do-nhat);color:var(--do);padding:8px 10px;border-radius:6px;font-size:13px;display:none;margin-bottom:10px}
+header a{color:#fff}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Nhập hóa đơn đầu vào HIS</h1>
+    <div class="phu">PKĐK Việt Pháp · Đọc hóa đơn → quy đổi đơn vị nhỏ nhất → xuất Excel → chấm điểm màn hình HIS</div>
+  </div>
+  <div class="phai">
+    <a class="phu" href="../index.html">← Trang chính</a>
+    <span class="phu" id="ttDanhMuc"></span>
+    <button class="nho" onclick="moDanhMuc()">📥 Cập nhật danh mục</button>
+    <button class="nho" onclick="moLichSu()">Lịch sử chấm</button>
+    <button class="nho" onclick="moCaiDat()">⚙ Cài đặt</button>
+    <span class="phu" id="tenTK"></span>
+    <button class="nho an" id="nutDangXuat">Đăng xuất</button>
+  </div>
+</header>
+
+<div class="dang-nhap" id="manDangNhap">
+  <h2>Đăng nhập</h2>
+  <p class="mo">Dùng tài khoản của app Việt Pháp (giống Bảng chấm công).</p>
+  <div class="loi" id="loiDangNhap"></div>
+  <label class="mo">Email</label>
+  <input type="email" id="dnEmail" autocomplete="username">
+  <label class="mo">Mật khẩu</label>
+  <input type="password" id="dnMatKhau" autocomplete="current-password">
+  <button id="nutDangNhap" style="width:100%">Đăng nhập</button>
+</div>
+
+<main id="manChinh" class="an">
+  <div class="the" id="canhBaoDanhMuc" style="display:none;border-color:var(--vang);background:var(--vang-nhat)">
+    Máy này <b>chưa có danh mục HIS</b>. Bấm <b>📥 Cập nhật danh mục</b> (góc trên bên phải) và chọn 3 file Excel: Bảng kê nhập, Báo cáo nhập xuất tồn (xuất từ HIS) và Sổ chi tiết mua hàng (MISA).
+  </div>
+
+  <!-- BƯỚC 1 -->
+  <div class="the">
+    <h2><span class="buoc">1</span> Đưa hóa đơn gốc lên</h2>
+    <div class="vung-tha" id="thaHD">Kéo thả <b>file PDF hóa đơn</b> (hoặc ảnh chụp) vào đây, hoặc <b>bấm để chọn file</b>.</div>
+    <input type="file" id="fileHD" accept="application/pdf,image/*" class="an">
+    <div class="ds-file" id="dsHD"></div>
+    <div class="hang">
+      <label class="mo">Nhân viên nhập: <input id="tenNV" placeholder="Họ tên" style="width:180px;padding:5px;border:1px solid var(--vien);border-radius:5px"></label>
+      <button id="nutDoc" onclick="docHoaDon()" disabled>Đọc hóa đơn</button>
+      <div class="dang-chay" id="chayDoc"><div class="xoay"></div><span>Đang đọc hóa đơn, chờ khoảng 20–60 giây…</span></div>
+    </div>
+  </div>
+
+  <!-- KẾT QUẢ ĐỌC -->
+  <div id="vungKQ" class="an">
+    <div class="the">
+      <h2><span class="buoc">2</span> Kiểm tra thông tin hóa đơn</h2>
+      <div class="luoi" id="ttChung"></div>
+      <ul class="kt" id="dsKiemTra"></ul>
+    </div>
+
+    <div class="the">
+      <h2><span class="buoc">3</span> Danh sách hàng – đã quy đổi về đơn vị nhỏ nhất</h2>
+      <div class="mo" style="margin-bottom:8px">
+        Cột nền xanh là dữ liệu sẽ nhập HIS. Dòng <span class="nhan n-vang">vàng</span> cần nhân viên xác nhận (bấm ô "Xác nhận"),
+        dòng <span class="nhan n-do">đỏ</span> là chưa có trong danh mục HIS hoặc giá lệch nhiều so với lần nhập trước.
+        Sửa được trực tiếp ô Mã HIS và Hệ số. Đơn giá HIS = Thành tiền ÷ Số lượng nhỏ nhất.
+      </div>
+      <div class="hang" style="margin:0 0 10px">
+        <label><input type="checkbox" id="gopKM" checked onchange="tinhLai()"> Gộp hàng khuyến mại vào dòng cùng mặt hàng (cách Việt Pháp đang nhập)</label>
+      </div>
+      <div class="cuon"><table id="bangHang"></table></div>
+      <div class="hang">
+        <button onclick="xuatExcel()">⬇ Xuất Excel để nhập HIS</button>
+        <button class="phu" onclick="saoChep()">📋 Copy bảng để dán vào HIS</button>
+        <select id="chonPhieuCopy" class="an" style="padding:6px"></select>
+        <span class="mo" id="ttCopy"></span>
+      </div>
+    </div>
+
+    <!-- BƯỚC 4: CHẤM ĐIỂM -->
+    <div class="the">
+      <h2><span class="buoc">4</span> Chấm điểm: chụp màn hình HIS sau khi nhập</h2>
+      <div class="mo" style="margin-bottom:8px">
+        Trên HIS mở phiếu vừa nhập, chụp màn hình (phím <b>Windows + Shift + S</b>), rồi bấm vào ô dưới và nhấn <b>Ctrl + V</b>.
+        Phiếu dài thì chụp nhiều ảnh (cuộn xuống / kéo sang phải) và dán lần lượt.
+      </div>
+      <div class="vung-tha" id="thaHIS" tabindex="0">Bấm vào đây rồi nhấn <b>Ctrl + V</b> để dán ảnh chụp, hoặc kéo thả / <b>bấm chọn file ảnh</b>.</div>
+      <input type="file" id="fileHIS" accept="image/*" multiple class="an">
+      <div class="ds-file" id="dsHIS"></div>
+      <div class="hang">
+        <label id="nhanPhieuCham" class="an">Chấm cho phiếu: <select id="phieuCham" style="padding:5px"></select></label>
+        <button id="nutCham" onclick="chamDiem()" disabled>Chấm điểm</button>
+        <div class="dang-chay" id="chayCham"><div class="xoay"></div><span>Đang đọc màn hình HIS và đối chiếu…</span></div>
+      </div>
+      <div id="kqCham" style="margin-top:14px"></div>
+    </div>
+  </div>
+</main>
+
+<!-- CÀI ĐẶT -->
+<dialog id="hopCaiDat"><div class="nd">
+  <h3>Cài đặt</h3>
+  <label>Mã số thuế Việt Pháp (để kiểm tra hóa đơn đúng người mua)</label>
+  <input id="cdMST">
+  <label>Số chữ số thập phân của đơn giá trên HIS</label>
+  <select id="cdThapPhan"><option>0</option><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+  <label>Thứ tự cột khi bấm "Copy bảng" (các mã cột cách nhau bằng dấu phẩy)</label>
+  <input id="cdCot">
+  <div class="mo">Mã cột: ma (mã HIS), ten (tên HIS), dvt (ĐVT nhỏ nhất), so_dk, so_lo, han_dung, sl (SL nhỏ nhất), dg_truoc (đơn giá chưa VAT), dg_sau (đơn giá gồm VAT), thanh_tien (chưa VAT), thanh_tien_sau, vat</div>
+  <label>Mức suy nghĩ của AI</label>
+  <select id="cdMuc"><option value="medium" selected>Vừa (khuyên dùng)</option><option value="high">Kỹ hơn (chậm và tốn hơn)</option></select>
+  <label>Thư viện quy đổi đã học (<span id="soHoc">0</span> mặt hàng)</label>
+  <div class="hang" style="margin-top:4px">
+    <button class="phu nho" onclick="xuatThuVien()">Lưu thư viện ra file</button>
+    <button class="phu nho" onclick="document.getElementById('fileThuVien').click()">Nạp thư viện từ file</button>
+    <input type="file" id="fileThuVien" accept=".json" class="an">
+  </div>
+</div><div class="chan">
+  <button class="phu" onclick="hopCaiDat.close()">Đóng</button>
+  <button onclick="luuCaiDat()">Lưu</button>
+</div></dialog>
+
+<!-- LỊCH SỬ -->
+<dialog id="hopLichSu" style="max-width:1000px"><div class="nd">
+  <h3>Lịch sử chấm điểm</h3>
+  <div class="cuon" style="max-height:60vh"><table id="bangLichSu"></table></div>
+</div><div class="chan">
+  <button class="phu" onclick="xoaLichSu()">Xóa lịch sử</button>
+  <button class="phu" onclick="xuatLichSu()">⬇ Xuất Excel</button>
+  <button onclick="hopLichSu.close()">Đóng</button>
+</div></dialog>
+
+<!-- CẬP NHẬT DANH MỤC -->
+<dialog id="hopDanhMuc"><div class="nd">
+  <h3>Cập nhật danh mục</h3>
+  <div class="mo">Mỗi tháng làm 1 lần (hoặc khi vừa tạo mã mới trên HIS). Chọn <b>cùng lúc 3 file Excel</b> (giữ phím Ctrl để chọn nhiều file):</div>
+  <ul class="mo" style="margin:6px 0 10px 18px;padding:0">
+    <li>Bảng kê nhập – xuất từ HIS (tên file có chữ "Bảng kê")</li>
+    <li>Báo cáo nhập xuất tồn – xuất từ HIS (tên file có chữ "Nhập xuất tồn")</li>
+    <li>Sổ chi tiết mua hàng – xuất từ MISA (tên file có chữ "mua hàng")</li>
+  </ul>
+  <button onclick="document.getElementById('fileDanhMuc').click()">Chọn 3 file Excel…</button>
+  <input type="file" id="fileDanhMuc" accept=".xlsx,.xls" multiple class="an">
+  <div id="ttCapNhat" style="margin-top:12px"></div>
+  <div class="mo" style="margin-top:10px">Dữ liệu chỉ lưu trong trình duyệt của máy này, không gửi lên mạng.</div>
+</div><div class="chan">
+  <button onclick="hopDanhMuc.close()">Đóng</button>
+</div></dialog>
+
+<script src="../config.js"></script>
+<script src="app.js"></script>
+<script src="danh-muc.js"></script>
+</body>
+</html>
