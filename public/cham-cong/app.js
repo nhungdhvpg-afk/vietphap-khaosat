@@ -476,6 +476,16 @@ function detectAllMonths(events) {
     }
   }
   result.sort((a, b) => a.ym.localeCompare(b.ym));
+  if (result.length === 0 && counts.size > 0) {
+    // Không tháng nào đạt ngưỡng lọc nhiễu ở trên — thường do phòng khám quá
+    // ít hoạt động nên ngay cả tháng DUY NHẤT cũng chưa tới 15 sự kiện. Vẫn
+    // phải trả về ít nhất 1 tháng (tháng nhiều sự kiện nhất) để không chặn
+    // đứng việc xử lý dữ liệu hợp lệ chỉ vì ngưỡng lọc nhiễu quá chặt.
+    let bestYm = null, bestCount = -1;
+    for (const [ym, count] of counts) if (count > bestCount) { bestYm = ym; bestCount = count; }
+    const [year, month] = bestYm.split('-').map(Number);
+    result.push({ month, year, ym: bestYm, count: bestCount });
+  }
   return result;
 }
 
@@ -553,7 +563,11 @@ function sumCongByDayType(personKey, year, month, daysInMonth, attendance, holid
  *   xếp vào khối riêng "Nhân sự mới (chưa có trong danh sách)" ở cuối bảng,
  *   không tô vàng vì đã có dữ liệu thật — chị nên thêm họ vào danh sách
  *   gốc trong Cài đặt để tháng sau không bị tách riêng nữa.
- * Người có active=false trong roster (đã nghỉ việc) bị loại khỏi bảng. */
+ * Người có active=false trong roster (đã nghỉ việc) bị loại khỏi bảng, TRỪ
+ * KHI vẫn có dữ liệu HIS thật trong tháng này (VD nghỉ việc giữa tháng) —
+ * khi đó vẫn hiển thị đúng tên/chức vụ/khối của họ (không bị tính nhầm
+ * thành "Nhân sự mới" chỉ vì đã bị đánh dấu nghỉ việc), không tô vàng vì có
+ * dữ liệu thật. */
 function buildMauBaoHiem(monthResult, roster, holidays) {
   const { month, year, attendance, reg } = monthResult;
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -561,6 +575,7 @@ function buildMauBaoHiem(monthResult, roster, holidays) {
   const holidaySet = new Set(holidays.filter((h) => h.ngay.startsWith(ymPrefix)).map((h) => h.ngay));
 
   const activeRoster = roster.filter((p) => p.active !== false);
+  const inactiveRoster = roster.filter((p) => p.active === false);
   const hisPersons = new Set(monthResult.events.map((e) => e.person));
   const matchedKeys = new Set();
 
@@ -587,6 +602,21 @@ function buildMauBaoHiem(monthResult, roster, holidays) {
       dayLabels: dayLabelsOf(key),
       tong: sumCongByDayType(key, year, month, daysInMonth, attendance, holidaySet),
       needsManualFill: !inHis,
+    });
+  }
+
+  for (const p of inactiveRoster) {
+    const key = normKey(p.ho_ten);
+    if (!hisPersons.has(key)) continue; // không có dữ liệu tháng này -> bỏ qua hẳn, đúng ý nghĩa active=false
+    matchedKeys.add(key);
+    rows.push({
+      stt: p.stt,
+      hoTen: p.ho_ten,
+      ngachBac: p.ngach_bac || '',
+      khoi: p.khoi,
+      dayLabels: dayLabelsOf(key),
+      tong: sumCongByDayType(key, year, month, daysInMonth, attendance, holidaySet),
+      needsManualFill: false,
     });
   }
 
