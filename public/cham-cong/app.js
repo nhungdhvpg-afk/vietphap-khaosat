@@ -15,6 +15,10 @@ let lastResult = null;      // { events, warnings, month, year } của lần x�
 let reviewsMap = new Map(); // `${person_key}|${category}` -> { decision, note, reviewed_by, reviewed_at }
 let detectedRows = { chiphi: null, cls: null, thuthuat: null };   // rows (array-of-arrays) đã đọc + nhận diện từ file
 let detectedNames = { chiphi: null, cls: null, thuthuat: null };  // tên file tương ứng, để hiện trên UI
+let rosterList = [];        // [{ id, stt, ho_ten, ngach_bac, khoi, active, note }] — dùng khi xuất "Bảng chấm công bảo hiểm"
+let holidaysList = [];      // [{ id, ngay: 'YYYY-MM-DD', ten_le }]
+let multiMonthResults = []; // kết quả đã tính cho mỗi tháng được chọn khi 1 lần upload trải nhiều tháng
+let pendingMonthCtx = null; // { months, ctx } đang chờ chị chọn tháng để xử lý khi 1 lần upload trải nhiều tháng
 const reviewKey = (personKey, category) => `${personKey}|${category}`;
 
 // Khung giờ hành chính — người dùng sửa được trên UI (ô nhập ở tab Chấm công),
@@ -75,6 +79,8 @@ async function enterApp() {
   $('#btn-logout').style.display = 'inline-flex';
   applyPermissions();
   await loadReviews();
+  await loadRoster();
+  await loadHolidays();
   if (me.role === 'ceo') loadAccounts();
 }
 
@@ -449,16 +455,164 @@ function detectWarnings(allEvents) {
 function hhmm(d) { return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
 function ddmmyyyy(dateKey) { const [y, m, d] = dateKey.split('-'); return `${d}/${m}/${y}`; }
 
-function detectMonthYear(events) {
+/** Liệt kê TẤT CẢ (tháng, năm) có dữ liệu THỰC SỰ trong file upload — không
+ * chỉ chọn 1 tháng áp đảo rồi âm thầm loại hết phần còn lại như trước. Một
+ * tháng được coi là "có dữ liệu thực" khi chiếm >= 5% tổng số sự kiện VÀ có
+ * ít nhất 15 sự kiện — ngưỡng để loại nhiễu (VD vài dòng gối đầu từ kỳ
+ * trước lẫn trong file "chi phí chi tiết", thực tế từng gặp ở mức ~3% tổng
+ * số). Trả về mảng sắp theo thời gian tăng dần: [{ month, year, ym, count }]. */
+function detectAllMonths(events) {
   const counts = new Map();
   for (const e of events) {
     const ym = e.dateKey.slice(0, 7);
     counts.set(ym, (counts.get(ym) || 0) + 1);
   }
-  let best = null, bestCount = -1;
-  for (const [ym, c] of counts) if (c > bestCount) { best = ym; bestCount = c; }
-  const [year, month] = best.split('-').map(Number);
-  return { month, year };
+  const total = events.length;
+  const result = [];
+  for (const [ym, count] of counts) {
+    if (count >= 15 && count / total >= 0.05) {
+      const [year, month] = ym.split('-').map(Number);
+      result.push({ month, year, ym, count });
+    }
+  }
+  result.sort((a, b) => a.ym.localeCompare(b.ym));
+  return result;
+}
+
+/** Dựng kết quả chấm công/cảnh báo cho ĐÚNG 1 tháng, từ dữ liệu thô đã đọc
+ * chung cho cả kỳ upload (ctx) — tách riêng khỏi hàm đọc file để dùng lại
+ * được cho nhiều tháng khi 1 lần upload trải nhiều tháng. */
+function buildMonthResult(ctx, month, year) {
+  const { rawAllEvents, khungGio, reg, missingPerformer, yieldWarnings, counts } = ctx;
+  const ymPrefix = `${year}-${pad2(month)}`;
+  const allEvents = rawAllEvents.filter((e) => e.dateKey.startsWith(ymPrefix));
+  const outOfScopeCount = rawAllEvents.length - allEvents.length;
+
+  for (const e of allEvents) e.buoi = classifyBuoi(e, khungGio);
+  const ngoaiKhungBySource = { '1-ChiPhi': 0, '2-CLS': 0, '3-ThuThuat': 0 };
+  for (const e of allEvents) if (e.buoi === 'ngoai_khung') ngoaiKhungBySource[e.source]++;
+  const attendance = buildAttendance(allEvents, khungGio);
+
+  const rolesByPerson = new Map();
+  for (const e of allEvents) {
+    if (!rolesByPerson.has(e.person)) rolesByPerson.set(e.person, new Set());
+    rolesByPerson.get(e.person).add(e.role);
+  }
+  const possibleNonDoctor = [...rolesByPerson.entries()]
+    .filter(([, roles]) => [...roles].every((r) => r === 'Gây mê' || r === 'TTV phụ'))
+    .map(([person]) => reg.displayName(person));
+
+  const warnings = detectWarnings(allEvents);
+  return {
+    events: allEvents, warnings, month, year, reg, missingPerformer, outOfScopeCount, yieldWarnings,
+    khungGio, ngoaiKhungBySource, attendance, possibleNonDoctor, counts,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// "BẢNG CHẤM CÔNG BẢO HIỂM" THEO ĐÚNG MẪU CÔNG TY (file Quý 3 chị cung cấp
+// 13/12/2026) — gộp kết quả tự động (HIS) với danh sách nhân sự không có
+// trong HIS (roster, VD khối hành chính) để không bị rơi mất dòng của ai.
+// ---------------------------------------------------------------------------
+
+/** Phân loại 1 ngày thành 'le' (có trong danh mục ngày nghỉ lễ chính thức)
+ * / 'cn' (Chủ nhật) / 'thuong' (ngày thường) — ưu tiên "lễ" trước nếu trùng
+ * cả 2, vì mẫu công ty chỉ có 1 cột "lễ 300%" duy nhất, không tách thêm
+ * trường hợp lễ trùng Chủ nhật (hiếm, cần tính tay nếu xảy ra). */
+function classifyDayType(dateKey, holidaySet) {
+  if (holidaySet.has(dateKey)) return 'le';
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay() === 0 ? 'cn' : 'thuong';
+}
+
+/** Tổng công trong tháng của 1 người, chia theo loại ngày — "nghiNguyenLuong"
+ * luôn = 0 vì HIS không thể biết ai đang nghỉ phép/việc riêng (xem Ghi chú
+ * pháp lý khi xuất file) — để chị tự điền tay trực tiếp vào Excel. */
+function sumCongByDayType(personKey, year, month, daysInMonth, attendance, holidaySet) {
+  let thuong = 0, le = 0, cn = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateKey = `${year}-${pad2(month)}-${pad2(d)}`;
+    const cong = attendance.congMap.get(`${personKey}|${dateKey}`);
+    if (!cong) continue;
+    const type = classifyDayType(dateKey, holidaySet);
+    if (type === 'le') le += cong;
+    else if (type === 'cn') cn += cong;
+    else thuong += cong;
+  }
+  return { thuong, le, nghiNguyenLuong: 0, cn, tong: thuong + le + cn };
+}
+
+/** Dựng dữ liệu cho "Bảng chấm công bảo hiểm" — đúng 3 khối như mẫu (Khối
+ * hành chính / Bác sỹ / Khối điều dưỡng, Y sĩ, KTV, Dược sĩ), dùng lại đúng
+ * ký hiệu 1/S/C/trống đã tính ở buildAttendance.
+ * - Người có trong roster (danh sách nhân sự không có trong HIS) NHƯNG
+ *   không có dữ liệu HIS tháng này -> GIỮ NGUYÊN dòng (tên/chức vụ/khối),
+ *   để trống toàn bộ ô ngày + 4 cột tổng, needsManualFill=true (tô vàng khi
+ *   xuất Excel) để chị biết cần tự điền tay trước khi in.
+ * - Người HIS phát hiện được nhưng CHƯA có trong roster (nhân sự mới) ->
+ *   xếp vào khối riêng "Nhân sự mới (chưa có trong danh sách)" ở cuối bảng,
+ *   không tô vàng vì đã có dữ liệu thật — chị nên thêm họ vào danh sách
+ *   gốc trong Cài đặt để tháng sau không bị tách riêng nữa.
+ * Người có active=false trong roster (đã nghỉ việc) bị loại khỏi bảng. */
+function buildMauBaoHiem(monthResult, roster, holidays) {
+  const { month, year, attendance, reg } = monthResult;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const ymPrefix = `${year}-${pad2(month)}`;
+  const holidaySet = new Set(holidays.filter((h) => h.ngay.startsWith(ymPrefix)).map((h) => h.ngay));
+
+  const activeRoster = roster.filter((p) => p.active !== false);
+  const hisPersons = new Set(monthResult.events.map((e) => e.person));
+  const matchedKeys = new Set();
+
+  function dayLabelsOf(personKey) {
+    const labels = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${year}-${pad2(month)}-${pad2(d)}`;
+      const cong = attendance.congMap.get(`${personKey}|${dateKey}`);
+      labels.push(congLabel(cong, attendance.presence, personKey, dateKey));
+    }
+    return labels;
+  }
+
+  const rows = [];
+  for (const p of activeRoster) {
+    const key = normKey(p.ho_ten);
+    const inHis = hisPersons.has(key);
+    matchedKeys.add(key);
+    rows.push({
+      stt: p.stt,
+      hoTen: p.ho_ten,
+      ngachBac: p.ngach_bac || '',
+      khoi: p.khoi,
+      dayLabels: dayLabelsOf(key),
+      tong: sumCongByDayType(key, year, month, daysInMonth, attendance, holidaySet),
+      needsManualFill: !inHis,
+    });
+  }
+
+  for (const key of hisPersons) {
+    if (matchedKeys.has(key)) continue;
+    rows.push({
+      stt: null,
+      hoTen: reg.displayName(key),
+      ngachBac: '',
+      khoi: 'Nhân sự mới (chưa có trong danh sách)',
+      dayLabels: dayLabelsOf(key),
+      tong: sumCongByDayType(key, year, month, daysInMonth, attendance, holidaySet),
+      needsManualFill: false,
+      isNew: true,
+    });
+  }
+
+  const khoiOrderIdx = new Map(KHOI_ORDER.map((k, i) => [k, i]));
+  rows.sort((a, b) => {
+    const oa = khoiOrderIdx.has(a.khoi) ? khoiOrderIdx.get(a.khoi) : 999;
+    const ob = khoiOrderIdx.has(b.khoi) ? khoiOrderIdx.get(b.khoi) : 999;
+    if (oa !== ob) return oa - ob;
+    return (a.stt || 0) - (b.stt || 0);
+  });
+
+  return { month, year, daysInMonth, rows };
 }
 
 // ---------------------------------------------------------------------------
@@ -560,10 +714,49 @@ $('#file-multi').addEventListener('change', async (ev) => {
   }
 });
 
+function monthLabel(m) { return `Tháng ${pad2(m.month)}/${m.year} (${m.count} sự kiện)`; }
+
+function renderMonthPicker(months) {
+  $('#month-switcher-wrap').style.display = 'none';
+  $('#results-wrap').innerHTML = '';
+  const picker = $('#month-picker');
+  picker.style.display = 'block';
+  $('#month-picker-list').innerHTML = months.map((m, idx) => `
+    <label style="display:flex;align-items:center;gap:8px;padding:6px 0;font-weight:400;cursor:pointer;">
+      <input type="checkbox" class="month-pick-cb" data-idx="${idx}" checked> ${monthLabel(m)}
+    </label>
+  `).join('');
+}
+
+$('#btn-process-selected-months').addEventListener('click', () => {
+  if (!pendingMonthCtx) return;
+  const { months, ctx } = pendingMonthCtx;
+  const picked = $all('.month-pick-cb').filter((cb) => cb.checked).map((cb) => months[Number(cb.dataset.idx)]);
+  if (picked.length === 0) { alert('Chọn ít nhất 1 tháng.'); return; }
+  $('#month-picker').style.display = 'none';
+  multiMonthResults = picked.map((m) => buildMonthResult(ctx, m.month, m.year));
+  lastResult = multiMonthResults[0];
+  if (multiMonthResults.length > 1) {
+    $('#month-switcher-wrap').style.display = 'flex';
+    $('#month-switcher').innerHTML = multiMonthResults.map((r, idx) => `<option value="${idx}">Tháng ${pad2(r.month)}/${r.year}</option>`).join('');
+    $('#month-switcher').value = '0';
+  } else {
+    $('#month-switcher-wrap').style.display = 'none';
+  }
+  renderResults(lastResult);
+  $('#process-status').textContent = `Xong ${multiMonthResults.length} tháng — đang xem Tháng ${pad2(lastResult.month)}/${lastResult.year}.`;
+});
+
+$('#month-switcher').addEventListener('change', (ev) => {
+  lastResult = multiMonthResults[Number(ev.target.value)];
+  renderResults(lastResult);
+});
+
 $('#btn-process').addEventListener('click', async () => {
   showError('#process-error', '');
   $('#btn-process').disabled = true;
   $('#process-status').innerHTML = '<span class="spinner"></span>Đang xử lý dữ liệu...';
+  $('#month-picker').style.display = 'none';
   try {
     const khungGio = readKhungGioInputs();
     const reg = makeNameRegistry();
@@ -586,44 +779,24 @@ $('#btn-process').addEventListener('click', async () => {
     checkYield('Sổ kết quả CLS', dr2, dpf2);
     checkYield('Sổ thủ thuật', dr3, dpf3);
 
-    const { month, year } = detectMonthYear(rawAllEvents);
-    // File "chi phí chi tiết" đôi khi kèm theo vài dòng gối đầu từ kỳ trước
-    // (VD đợt khám bắt đầu cuối tháng trước). Chỉ giữ lại sự kiện đúng tháng
-    // đã phát hiện để "Ngày có dữ liệu"/cảnh báo/bảng chấm công không bị lẫn
-    // dữ liệu ngoài kỳ báo cáo — nhưng vẫn báo rõ số lượng đã loại để đối
-    // chiếu nếu cần.
-    const ymPrefix = `${year}-${pad2(month)}`;
-    const allEvents = rawAllEvents.filter((e) => e.dateKey.startsWith(ymPrefix));
-    const outOfScopeCount = rawAllEvents.length - allEvents.length;
+    const months = detectAllMonths(rawAllEvents);
+    if (months.length === 0) throw new Error('Không xác định được tháng/năm có đủ dữ liệu từ 3 file đã chọn.');
 
-    // Xác định ca (sáng/chiều/ngoài khung) cho từng sự kiện theo khung giờ
-    // hành chính hiện tại — sự kiện cảnh báo (detectWarnings) vẫn xét trên
-    // TOÀN BỘ sự kiện kể cả ngoài khung (trùng giờ ngoài giờ hành chính càng
-    // đáng ngờ hơn), còn bảng CHẤM CÔNG/CÔNG chỉ tính sự kiện trong khung.
-    for (const e of allEvents) e.buoi = classifyBuoi(e, khungGio);
-    const ngoaiKhungBySource = { '1-ChiPhi': 0, '2-CLS': 0, '3-ThuThuat': 0 };
-    for (const e of allEvents) if (e.buoi === 'ngoai_khung') ngoaiKhungBySource[e.source]++;
-    const attendance = buildAttendance(allEvents, khungGio);
+    const ctx = { rawAllEvents, khungGio, reg, missingPerformer, yieldWarnings, counts: { ev1: ev1.length, ev2: ev2.length, ev3: ev3.length } };
 
-    // Nhân sự chỉ từng xuất hiện ở vai trò phụ (Gây mê/TTV phụ), chưa từng là
-    // TTV chính/BS — có thể là kỹ thuật viên chứ không phải bác sĩ, cần xác minh.
-    const rolesByPerson = new Map();
-    for (const e of allEvents) {
-      if (!rolesByPerson.has(e.person)) rolesByPerson.set(e.person, new Set());
-      rolesByPerson.get(e.person).add(e.role);
+    if (months.length === 1) {
+      // Trường hợp thường gặp (1 tháng) — xử lý ngay, không cần hỏi chị chọn.
+      multiMonthResults = [buildMonthResult(ctx, months[0].month, months[0].year)];
+      lastResult = multiMonthResults[0];
+      $('#month-switcher-wrap').style.display = 'none';
+      renderResults(lastResult);
+      $('#process-status').textContent = `Xong — ${lastResult.events.length} sự kiện, ${lastResult.warnings.length} cảnh báo.`;
+    } else {
+      // Dữ liệu trải nhiều tháng — hỏi chị muốn chấm công tháng nào trước khi tính.
+      pendingMonthCtx = { months, ctx };
+      renderMonthPicker(months);
+      $('#process-status').textContent = `Phát hiện dữ liệu trải ${months.length} tháng — chọn tháng cần chấm công bên dưới rồi bấm "Xử lý các tháng đã chọn".`;
     }
-    const possibleNonDoctor = [...rolesByPerson.entries()]
-      .filter(([, roles]) => [...roles].every((r) => r === 'Gây mê' || r === 'TTV phụ'))
-      .map(([person]) => reg.displayName(person));
-
-    const warnings = detectWarnings(allEvents);
-    lastResult = {
-      events: allEvents, warnings, month, year, reg, missingPerformer, outOfScopeCount, yieldWarnings,
-      khungGio, ngoaiKhungBySource, attendance, possibleNonDoctor,
-      counts: { ev1: ev1.length, ev2: ev2.length, ev3: ev3.length },
-    };
-    renderResults(lastResult);
-    $('#process-status').textContent = `Xong — ${allEvents.length} sự kiện, ${warnings.length} cảnh báo.`;
   } catch (e) {
     console.error(e);
     showError('#process-error', e.message || 'Có lỗi khi xử lý file.');
@@ -749,7 +922,8 @@ function renderResults(result) {
 
   html += `<div class="toolbar">
     <button class="btn btn-primary btn-sm" id="btn-export-excel">⬇ Tải Excel đầy đủ (7 sheet)</button>
-    <span class="muted">File tải về gồm: Chấm công BS · Chấm công BS (gọn) · Chấm công ngày · Chấm công chi tiết · Chi tiết hoạt động · Cảnh báo · Ghi chú &amp; căn cứ pháp lý.</span>
+    <button class="btn btn-sm" id="btn-export-mau-bao-hiem">⬇ Tải Bảng chấm công bảo hiểm (theo mẫu)</button>
+    <span class="muted">File tải về gồm: Chấm công BS · Chấm công BS (gọn) · Chấm công ngày · Chấm công chi tiết · Chi tiết hoạt động · Cảnh báo · Ghi chú &amp; căn cứ pháp lý. Riêng "Bảng chấm công bảo hiểm" xuất đúng mẫu công ty, kèm nhân sự khối hành chính (dòng vàng = cần chị điền tay).</span>
   </div>`;
 
   if (yieldWarnings && yieldWarnings.length) {
@@ -871,6 +1045,10 @@ function renderResults(result) {
 
   $('#results-wrap').innerHTML = html;
   $('#btn-export-excel').addEventListener('click', () => exportExcel(result));
+  $('#btn-export-mau-bao-hiem').addEventListener('click', () => {
+    const mau = buildMauBaoHiem(result, rosterList, holidaysList);
+    exportMauBaoHiemExcel(result, mau);
+  });
 
   $('#results-wrap').querySelectorAll('[data-act="confirm"]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -1087,6 +1265,170 @@ function exportExcel(result) {
 }
 
 // ---------------------------------------------------------------------------
+// XUẤT "BẢNG CHẤM CÔNG BẢO HIỂM" — đúng mẫu công ty, dùng ExcelJS (không
+// phải xlsx.full.min.js) vì cần ghi màu nền vàng cho các dòng cần chị điều
+// chỉnh tay (SheetJS Community Edition không ghi được style khi xuất).
+// ---------------------------------------------------------------------------
+const THIN_BORDER = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+const YELLOW_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+
+function exportMauBaoHiemExcel(monthResult, mau) {
+  if (typeof ExcelJS === 'undefined') {
+    alert('Chưa tải được thư viện xuất Excel (ExcelJS) — kiểm tra kết nối mạng rồi thử lại.');
+    return;
+  }
+  const { month, year, daysInMonth, rows } = mau;
+  const dayStartCol = 4; // D
+  const dayEndCol = 3 + daysInMonth;
+  const SUM = {
+    thuong: dayEndCol + 1,
+    le: dayEndCol + 2,
+    nghiNguyenLuong: dayEndCol + 3,
+    cn: dayEndCol + 4,
+    tong: dayEndCol + 5,
+    kyTen: dayEndCol + 6,
+  };
+  const lastCol = SUM.kyTen;
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(`Tháng ${pad2(month)}`, {
+    views: [{ state: 'frozen', xSplit: 3, ySplit: 7 }],
+    // Sheet có tới hơn 40 cột (3 cột đầu + tối đa 31 ngày + 6 cột tổng) nên
+    // cần in ngang (landscape) và tự co vừa 1 trang theo chiều ngang — nếu
+    // không, tiêu đề công ty/tên bảng (gộp theo hết chiều rộng bảng) sẽ bị
+    // đẩy ra ngoài lề khi in vì canh giữa trên 1 vùng merge quá rộng.
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0, footer: 0 } },
+  });
+
+  const setCell = (r, c, value, opts = {}) => {
+    const cell = ws.getRow(r).getCell(c);
+    cell.value = value;
+    cell.font = Object.assign({ size: 12, bold: !!opts.bold }, opts.font || {});
+    cell.alignment = Object.assign({ horizontal: 'center', vertical: 'middle', wrapText: true }, opts.alignment || {});
+    if (opts.border !== false) cell.border = THIN_BORDER;
+    if (opts.fill) cell.fill = opts.fill;
+    return cell;
+  };
+
+  // Tiêu đề công ty + tên bảng.
+  ws.mergeCells(1, 1, 1, lastCol);
+  setCell(1, 1, 'CÔNG TY TNHH THƯƠNG MẠI VÀ DỊCH VỤ Y TẾ VIỆT PHÁP', { border: false, font: { bold: false, size: 12 } });
+  ws.mergeCells(2, 1, 2, lastCol);
+  setCell(2, 1, 'PHÒNG KHÁM ĐA KHOA VIỆT PHÁP', { border: false, font: { bold: false, size: 12 } });
+  ws.mergeCells(3, 1, 3, lastCol);
+  setCell(3, 1, 'BẢNG CHẤM CÔNG BẢO HIỂM', { bold: true, border: false, font: { size: 14 } });
+  ws.mergeCells(4, 1, 4, lastCol);
+  setCell(4, 1, `Tháng ${pad2(month)} năm ${year}`, { border: false, font: { bold: true } });
+
+  // Header 3 dòng: STT / Họ và tên / Ngạch bậc / "Số ngày trong tháng" (gộp
+  // theo ngày+thứ) / 5 cột tổng + Ký tên.
+  ws.mergeCells(5, 1, 7, 1); setCell(5, 1, 'STT', { bold: true });
+  ws.mergeCells(5, 2, 7, 2); setCell(5, 2, 'Họ và tên', { bold: true });
+  ws.mergeCells(5, 3, 7, 3); setCell(5, 3, 'Ngạch bậc lương\nhoặc cấp bậc chức vụ', { bold: true });
+  ws.mergeCells(5, dayStartCol, 5, dayEndCol); setCell(5, dayStartCol, 'Số ngày trong tháng', { bold: true });
+  const WEEKDAY_LABEL = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const col = dayStartCol + d - 1;
+    const dow = new Date(year, month - 1, d).getDay();
+    setCell(6, col, d, { bold: true });
+    setCell(7, col, WEEKDAY_LABEL[dow], { bold: true });
+  }
+  const sumHeaders = [
+    [SUM.thuong, 'Số công làm\nngày thường'],
+    [SUM.le, 'Số công làm ngày lễ\n(300% lương)'],
+    [SUM.nghiNguyenLuong, 'Số công nghỉ\nhưởng nguyên lương'],
+    [SUM.cn, 'Số công làm ngày CN\n(200% lương)'],
+    [SUM.tong, 'Tổng cộng'],
+    [SUM.kyTen, 'Ký tên'],
+  ];
+  for (const [col, label] of sumHeaders) { ws.mergeCells(5, col, 7, col); setCell(5, col, label, { bold: true }); }
+
+  // Dữ liệu: nhóm theo khối, mỗi khối 1 dòng tiêu đề (số La Mã + tên khối),
+  // sau đó từng người 1 dòng. Dòng needsManualFill=true (không có trong HIS
+  // tháng này) được tô VÀNG cả dòng để chị biết cần tự điền tay trước khi in.
+  let r = 8;
+  let khoiIdx = 0;
+  let curKhoi = null;
+  let sttCongTy = 0;
+  const grand = { thuong: 0, le: 0, nghiNguyenLuong: 0, cn: 0, tong: 0 };
+  for (const row of rows) {
+    if (row.khoi !== curKhoi) {
+      curKhoi = row.khoi;
+      ws.mergeCells(r, 2, r, lastCol);
+      setCell(r, 1, ROMAN[khoiIdx] || String(khoiIdx + 1), { bold: true, border: false });
+      setCell(r, 2, row.khoi, { bold: true, border: false, alignment: { horizontal: 'left' } });
+      khoiIdx++;
+      r++;
+      sttCongTy = 0;
+    }
+    sttCongTy++;
+    const fill = row.needsManualFill ? YELLOW_FILL : undefined;
+    setCell(r, 1, row.stt ?? sttCongTy, { fill });
+    setCell(r, 2, row.hoTen, { fill, alignment: { horizontal: 'left' } });
+    setCell(r, 3, row.ngachBac, { fill });
+    for (let d = 1; d <= daysInMonth; d++) setCell(r, dayStartCol + d - 1, row.dayLabels[d - 1] || '', { fill });
+    setCell(r, SUM.thuong, row.tong.thuong || '', { fill });
+    setCell(r, SUM.le, row.tong.le || '', { fill });
+    setCell(r, SUM.nghiNguyenLuong, row.tong.nghiNguyenLuong || '', { fill });
+    setCell(r, SUM.cn, row.tong.cn || '', { fill });
+    setCell(r, SUM.tong, row.tong.tong || '', { fill, font: { bold: true } });
+    setCell(r, SUM.kyTen, '', { fill });
+    grand.thuong += row.tong.thuong; grand.le += row.tong.le; grand.nghiNguyenLuong += row.tong.nghiNguyenLuong;
+    grand.cn += row.tong.cn; grand.tong += row.tong.tong;
+    r++;
+  }
+
+  // Dòng "Cộng" tổng toàn bảng.
+  ws.mergeCells(r, 1, r, dayEndCol);
+  setCell(r, 1, 'Cộng', { bold: true, alignment: { horizontal: 'left' } });
+  setCell(r, SUM.thuong, grand.thuong, { bold: true });
+  setCell(r, SUM.le, grand.le, { bold: true });
+  setCell(r, SUM.nghiNguyenLuong, grand.nghiNguyenLuong, { bold: true });
+  setCell(r, SUM.cn, grand.cn, { bold: true });
+  setCell(r, SUM.tong, grand.tong, { bold: true });
+  setCell(r, SUM.kyTen, '', { bold: true });
+  r += 2;
+
+  // Ghi chú ký hiệu + chú thích pháp lý cho cột "nghỉ hưởng nguyên lương"
+  // (HIS không thể biết ai đang nghỉ phép/việc riêng — để 0, chị tự điền
+  // tay theo đúng Điều 113, 115 Bộ luật Lao động 2019, liệt kê dưới đây để
+  // không bỏ sót nhân sự).
+  const noteLines = [
+    'Ghi chú khi chấm công:',
+    '1: Đi làm cả ngày   ·   S: Đi làm buổi sáng   ·   C: Đi làm buổi chiều   ·   0/để trống: Không đi làm',
+    'Cột "Số công làm ngày lễ (300% lương)": tự động tính theo danh mục ngày nghỉ lễ chính thức (tab Cài đặt) — kiểm tra lại nếu phòng khám đổi lịch nghỉ Tết.',
+    'Cột "Số công nghỉ hưởng nguyên lương": hệ thống KHÔNG tự tính (dữ liệu khám bệnh không thể biết ai đang nghỉ phép/việc riêng) — chị điền tay theo đúng quy định pháp luật dưới đây để không bỏ sót:',
+    '  • Điều 113 BLLĐ 2019 — Nghỉ phép năm: 12 ngày/năm (nặng nhọc độc hại 14-16 ngày), cộng thêm 1 ngày sau mỗi 5 năm thâm niên (Điều 114).',
+    '  • Điều 115 BLLĐ 2019 — Nghỉ việc riêng hưởng nguyên lương: kết hôn (3 ngày) · con kết hôn (1 ngày) · cha/mẹ/vợ/chồng/con (đẻ hoặc nuôi) mất (3 ngày).',
+    '',
+    'Người chấm công (Ký, họ tên)',
+  ];
+  for (const line of noteLines) { setCell(r, 1, line, { border: false, bold: false, alignment: { horizontal: 'left', wrapText: true } }); ws.mergeCells(r, 1, r, dayEndCol); r++; }
+
+  // Độ rộng cột cho dễ đọc/in.
+  ws.getColumn(1).width = 7;
+  ws.getColumn(2).width = 26;
+  ws.getColumn(3).width = 14;
+  for (let d = 1; d <= daysInMonth; d++) ws.getColumn(dayStartCol + d - 1).width = 3.5;
+  for (const [col] of sumHeaders) ws.getColumn(col).width = 13;
+  ws.getRow(5).height = 30; ws.getRow(6).height = 16; ws.getRow(7).height = 16;
+
+  wb.xlsx.writeBuffer().then((buf) => {
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bang-cham-cong-bao-hiem-${pad2(month)}-${year}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }).catch((e) => {
+    console.error(e);
+    alert('Không xuất được file: ' + (e.message || e));
+  });
+}
+
+// ---------------------------------------------------------------------------
 // QUẢN LÝ TÀI KHOẢN (chỉ CEO thấy — mirror api/cham-cong-accounts.js)
 // ---------------------------------------------------------------------------
 async function loadAccounts() {
@@ -1132,6 +1474,112 @@ $('#btn-add-account').addEventListener('click', async () => {
     loadAccounts();
   } catch (e) {
     showError('#account-error', e.message);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// DANH SÁCH NHÂN SỰ KHÔNG CÓ TRONG HIS (dùng khi xuất Bảng chấm công bảo hiểm)
+// ---------------------------------------------------------------------------
+const KHOI_ORDER = ['Khối hành chính', 'Bác sỹ', 'Khối điều dưỡng, Y sĩ, KTV, Dược sĩ'];
+
+async function loadRoster() {
+  try {
+    const { roster } = await api('/api/cham-cong-roster');
+    rosterList = roster;
+    const tbody = $('#roster-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = roster.map((p) => `
+      <tr data-id="${p.id}">
+        <td>${p.stt ?? ''}</td>
+        <td>${escapeHtml(p.ho_ten)}</td>
+        <td>${escapeHtml(p.ngach_bac || '')}</td>
+        <td>${escapeHtml(p.khoi)}</td>
+        <td><input type="checkbox" class="toggle-roster-active" ${p.active ? 'checked' : ''}></td>
+        <td><span class="del-row del-roster" title="Xoá hẳn">✕</span></td>
+      </tr>
+    `).join('');
+    tbody.querySelectorAll('.toggle-roster-active').forEach((cb) => {
+      cb.addEventListener('change', async (ev) => {
+        const tr = ev.target.closest('tr');
+        const p = roster.find((x) => x.id === tr.dataset.id);
+        await api('/api/cham-cong-roster', { method: 'POST', body: JSON.stringify({ action: 'upsert', payload: Object.assign({}, p, { active: ev.target.checked }) }) });
+        loadRoster();
+      });
+    });
+    tbody.querySelectorAll('.del-roster').forEach((btn) => {
+      btn.addEventListener('click', async (ev) => {
+        const tr = ev.target.closest('tr');
+        if (!confirm('Xoá hẳn người này khỏi danh sách? (Nếu chỉ nghỉ việc tạm thời, nên bỏ tick "Đang làm" thay vì xoá, để giữ lịch sử.)')) return;
+        await api('/api/cham-cong-roster', { method: 'POST', body: JSON.stringify({ action: 'delete', payload: { id: tr.dataset.id } }) });
+        loadRoster();
+      });
+    });
+  } catch (e) {
+    showError('#roster-error', e.message);
+  }
+}
+
+const btnAddRoster = $('#btn-add-roster');
+if (btnAddRoster) btnAddRoster.addEventListener('click', async () => {
+  showError('#roster-error', '');
+  const ho_ten = $('#new-roster-hoten').value.trim();
+  const ngach_bac = $('#new-roster-ngachbac').value.trim();
+  const khoi = $('#new-roster-khoi').value;
+  const sttVal = $('#new-roster-stt').value;
+  if (!ho_ten) { showError('#roster-error', 'Nhập họ và tên.'); return; }
+  try {
+    await api('/api/cham-cong-roster', { method: 'POST', body: JSON.stringify({ action: 'upsert', payload: { stt: sttVal === '' ? null : Number(sttVal), ho_ten, ngach_bac, khoi, active: true } }) });
+    $('#new-roster-stt').value = '';
+    $('#new-roster-hoten').value = '';
+    $('#new-roster-ngachbac').value = '';
+    loadRoster();
+  } catch (e) {
+    showError('#roster-error', e.message);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// DANH MỤC NGÀY NGHỈ LỄ CHÍNH THỨC (dùng khi xuất Bảng chấm công bảo hiểm)
+// ---------------------------------------------------------------------------
+async function loadHolidays() {
+  try {
+    const { holidays } = await api('/api/cham-cong-holidays');
+    holidaysList = holidays;
+    const tbody = $('#holidays-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = holidays.map((h) => `
+      <tr data-id="${h.id}">
+        <td>${ddmmyyyy(h.ngay)}</td>
+        <td>${escapeHtml(h.ten_le)}</td>
+        <td><span class="del-row del-holiday" title="Xoá">✕</span></td>
+      </tr>
+    `).join('');
+    tbody.querySelectorAll('.del-holiday').forEach((btn) => {
+      btn.addEventListener('click', async (ev) => {
+        const tr = ev.target.closest('tr');
+        if (!confirm('Xoá ngày nghỉ lễ này?')) return;
+        await api('/api/cham-cong-holidays', { method: 'POST', body: JSON.stringify({ action: 'delete', payload: { id: tr.dataset.id } }) });
+        loadHolidays();
+      });
+    });
+  } catch (e) {
+    showError('#holiday-error', e.message);
+  }
+}
+
+const btnAddHoliday = $('#btn-add-holiday');
+if (btnAddHoliday) btnAddHoliday.addEventListener('click', async () => {
+  showError('#holiday-error', '');
+  const ngay = $('#new-holiday-ngay').value;
+  const ten_le = $('#new-holiday-ten').value.trim();
+  if (!ngay || !ten_le) { showError('#holiday-error', 'Nhập đủ ngày và tên ngày lễ.'); return; }
+  try {
+    await api('/api/cham-cong-holidays', { method: 'POST', body: JSON.stringify({ action: 'upsert', payload: { ngay, ten_le } }) });
+    $('#new-holiday-ngay').value = '';
+    $('#new-holiday-ten').value = '';
+    loadHolidays();
+  } catch (e) {
+    showError('#holiday-error', e.message);
   }
 });
 
