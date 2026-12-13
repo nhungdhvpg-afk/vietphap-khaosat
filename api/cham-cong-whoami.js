@@ -4,7 +4,15 @@
 // gác cổng đăng nhập/phân quyền, giống hệt cơ chế "me" của module Chia thủ thuật.
 const { getStaffFromRequest, canAccessChamCong, isChamCongManager } = require('./_lib/auth');
 
+const nhapHoaDon = require('./_lib/nhapHoaDon');
+
 module.exports = async (req, res) => {
+  // Module "Nhập hóa đơn HIS" dùng chung function này (giới hạn 12 function
+  // của gói Vercel) — xem api/_lib/nhapHoaDon.js.
+  if (req.query && req.query.module === 'nhap-hoa-don') {
+    await nhapHoaDon(req, res);
+    return;
+  }
   if (req.method !== 'GET') {
     res.status(405).json({ error: 'Method not allowed' });
     return;

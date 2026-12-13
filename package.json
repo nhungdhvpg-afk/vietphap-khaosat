@@ -8,6 +8,7 @@
     "start": "npx serve public"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.45.0"
+    "@supabase/supabase-js": "^2.45.0",
+    "@anthropic-ai/sdk": "^1.20.0"
   }
 }
