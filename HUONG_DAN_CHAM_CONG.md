@@ -25,6 +25,13 @@ chỉ tồn tại trên máy đang mở trình duyệt, cho đến khi bấm t�
    `cham_cong_staff` — CHỈ dùng được module này, không tự động vào được Chia
    thủ thuật hay dashboard Khảo sát (và ngược lại).
 4. Gửi email + mật khẩu tạm cho người đó.
+5. (Để dùng tính năng **"Bảng chấm công bảo hiểm" theo mẫu công ty** — xem
+   mục 3 bên dưới) Chạy thêm 2 file `supabase/schema_cham_cong_roster.sql`
+   và `supabase/schema_cham_cong_holidays.sql` trong Supabase SQL Editor
+   (chỉ 1 lần). File roster đã seed sẵn 38 người khối hành chính/BS/điều
+   dưỡng-Y sĩ-KTV-Dược sĩ trích từ file "Bảng công quý 3 - tháng 9" — sửa/
+   thêm/xoá trong tab Cài đặt khi có người mới/nghỉ việc, không cần chạy
+   lại SQL.
 
 ## 2. Dùng hàng tháng (người phụ trách)
 
@@ -36,6 +43,12 @@ chỉ tồn tại trên máy đang mở trình duyệt, cho đến khi bấm t�
    diện file nào là gì dựa vào nội dung và hiện tên file vào đúng ô ① ② ③.
    Nếu 1 file không nhận diện được, khung màu đỏ sẽ báo tên file đó để kiểm
    tra lại (thường do đổi cấu trúc cột/tiêu đề so với bản mẫu).
+   - **Nếu 3 file có dữ liệu trải NHIỀU THÁNG** (VD upload gộp cả quý), sau khi
+     bấm "⚙ Xử lý" trang sẽ hiện khung **"Dữ liệu trải nhiều tháng — chọn
+     tháng cần chấm công"** — tick chọn 1 hoặc nhiều tháng rồi bấm "✔ Xử lý
+     các tháng đã chọn". Khi xử lý xong nhiều tháng, dùng ô **"Đang xem kết
+     quả tháng"** phía trên bảng kết quả để chuyển qua lại giữa các tháng —
+     mỗi tháng tải Excel riêng.
 4. Kiểm tra (hoặc sửa) **khung giờ hành chính** ngay dưới — mặc định Sáng
    07:00-11:30, Chiều 13:30-17:00. Bản ghi ngoài khung giờ này bị loại, không
    tính công.
@@ -54,6 +67,39 @@ chỉ tồn tại trên máy đang mở trình duyệt, cho đến khi bấm t�
    động (nhật ký từng lượt, có cột Ca) · Cảnh báo · Ghi chú & căn cứ pháp lý.
 8. Với mọi dòng cảnh báo mức **CAO**, đối chiếu lại hồ sơ giấy/camera trước
    khi gửi hồ sơ đề nghị thanh toán BHYT.
+
+## 3. "Bảng chấm công bảo hiểm" — xuất đúng mẫu công ty để in/lưu hồ sơ
+
+Nút **"⬇ Tải Bảng chấm công bảo hiểm (theo mẫu)"** (cạnh nút tải Excel 7
+sheet) xuất 1 file riêng, đúng định dạng mẫu công ty đang dùng ("BẢNG CHẤM
+CÔNG BẢO HIỂM" — 3 khối: Khối hành chính / Bác sỹ / Khối điều dưỡng, Y sĩ,
+KTV, Dược sĩ), gộp cả:
+
+- **Người có dữ liệu HIS** (bác sĩ/y sĩ khám bệnh) — tự điền ký hiệu 1/S/C
+  từng ngày, tự tính 3 cột tổng: ngày thường, ngày Chủ nhật (200%), ngày lễ
+  (300% — theo **danh mục ngày nghỉ lễ** ở tab Cài đặt).
+- **Người không có trong HIS** (khối hành chính, hoặc ai đó nghỉ cả tháng) —
+  nếu có tên trong **danh sách nhân sự** (tab Cài đặt) nhưng không có dữ liệu
+  HIS tháng này, dòng của họ vẫn giữ nguyên vị trí (tên/chức vụ/khối) nhưng
+  để TRỐNG toàn bộ ô ngày công, **tô màu VÀNG** để chị biết cần tự điền tay
+  trước khi in — không bị rơi mất khỏi bảng.
+- **Nhân sự mới chưa kịp thêm vào danh sách** — nếu HIS phát hiện 1 người
+  chưa có trong danh sách nhân sự, họ vẫn được thêm vào bảng (khối riêng
+  "Nhân sự mới") để không bỏ sót — nên thêm họ vào danh sách nhân sự ở Cài
+  đặt cho tháng sau.
+
+**Cột "Số công nghỉ hưởng nguyên lương" luôn để 0** — dữ liệu khám bệnh
+không thể biết ai đang nghỉ phép/nghỉ việc riêng. File xuất ra có kèm đúng
+căn cứ Điều 113, 115 Bộ luật Lao động 2019 (phép năm; nghỉ cưới/tang) ngay
+dưới bảng để chị điền tay không bỏ sót trường hợp nào.
+
+**Cần thiết lập trong tab Cài đặt (xem mục 1.5):**
+- *Danh sách nhân sự không có trong HIS* — thêm/sửa/bỏ tick "Đang làm" khi
+  có người mới hoặc nghỉ việc.
+- *Danh mục ngày nghỉ lễ chính thức* — luật chỉ ấn định ngày cụ thể cho Tết
+  Dương lịch/Giỗ Tổ/30-4/1-5/Quốc khánh; riêng **Tết Âm lịch chỉ quy định
+  tổng 5 ngày**, chọn đúng ngày nào là do phòng khám tự quyết định mỗi năm —
+  cần chị xác nhận/thêm đúng ngày thực tế mỗi dịp lễ, không tự động 100%.
 
 **Quy tắc chấm công theo ca (bắt buộc):** 1 bác sĩ được tính 1 ca ở 1 buổi
 trong ngày nếu có ít nhất 1 bản ghi (từ bất kỳ nguồn nào) rơi trong khung giờ

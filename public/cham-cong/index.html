@@ -6,6 +6,12 @@
 <title>Bảng chấm công Y sĩ - Bác sĩ — Việt Pháp</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<!-- SheetJS Community Edition (trên) không ghi được màu nền ô khi xuất .xlsx
+     (cần bản Pro trả phí) — riêng "Bảng chấm công bảo hiểm" cần tô vàng các
+     dòng cần điều chỉnh tay nên dùng thêm ExcelJS (mã nguồn mở, hỗ trợ ghi
+     style đầy đủ) CHỈ cho đúng tính năng xuất này; mọi sheet khác vẫn dùng
+     xlsx.full.min.js như cũ, không đổi. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <style>
   :root{
     --cream:#F6F8F3; --cream-2:#EDF2E7; --dark:#0E6B24; --dark-2:#073C14;
@@ -26,7 +32,7 @@
   .login-wrap h2{margin:0 0 4px;color:var(--dark);}
   .login-wrap p{color:var(--ink-mute);font-size:13px;margin:0 0 18px;}
   label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-mute);margin:10px 0 4px;}
-  input[type=text], input[type=email], input[type=password], input[type=number], input[type=file], select{
+  input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], input[type=file], select{
     width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:#fff;color:var(--ink);
   }
   .btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink);font-weight:700;font-size:13.5px;cursor:pointer;}
@@ -145,6 +151,19 @@
         </div>
       </div>
 
+      <div class="panel no-print" id="month-picker" style="display:none;">
+        <h3>Dữ liệu trải nhiều tháng — chọn tháng cần chấm công</h3>
+        <p class="muted" style="margin-top:0;">File upload có dữ liệu của nhiều tháng khác nhau. Tick chọn 1 hoặc nhiều tháng cần lập bảng chấm công (có thể chọn hết), rồi bấm xử lý.</p>
+        <div id="month-picker-list"></div>
+        <button class="btn btn-primary btn-sm" id="btn-process-selected-months" style="margin-top:10px;">✔ Xử lý các tháng đã chọn</button>
+      </div>
+
+      <div class="row no-print" id="month-switcher-wrap" style="display:none;align-items:center;max-width:320px;">
+        <div style="flex:1;"><label>Đang xem kết quả tháng</label>
+          <select id="month-switcher"></select>
+        </div>
+      </div>
+
       <div id="results-wrap"></div>
     </div>
 
@@ -164,6 +183,38 @@
           <div style="max-width:150px;"><button class="btn btn-primary btn-sm" id="btn-add-account">+ Tạo tài khoản</button></div>
         </div>
         <div class="error-box" id="account-error"></div>
+      </div>
+
+      <div class="panel" id="panel-roster">
+        <h3>Danh sách nhân sự không có trong dữ liệu HIS (khối hành chính...)</h3>
+        <p class="muted" style="margin-top:0;">Dùng khi xuất "Bảng chấm công bảo hiểm" theo mẫu công ty: người có tên ở đây nhưng KHÔNG xuất hiện trong dữ liệu HIS tháng đang chấm sẽ được giữ đúng vị trí dòng (tên/chức vụ/khối), để trống ô ngày công và tô vàng để chị tự điền tay. Bỏ tick "Đang làm" khi ai đó nghỉ việc — không xoá hẳn để giữ lịch sử.</p>
+        <table><thead><tr><th style="width:60px;">STT</th><th>Họ và tên</th><th style="width:110px;">Ngạch bậc</th><th>Khối</th><th style="width:80px;">Đang làm</th><th style="width:60px;"></th></tr></thead><tbody id="roster-tbody"></tbody></table>
+        <div class="row" style="margin-top:14px;">
+          <div style="max-width:70px;"><label>STT</label><input type="number" id="new-roster-stt" placeholder="1"></div>
+          <div><label>Họ và tên</label><input type="text" id="new-roster-hoten" placeholder="Nguyễn Văn A"></div>
+          <div style="max-width:120px;"><label>Ngạch bậc</label><input type="text" id="new-roster-ngachbac" placeholder="NV, BS, ĐD..."></div>
+          <div><label>Khối</label>
+            <select id="new-roster-khoi">
+              <option value="Khối hành chính">Khối hành chính</option>
+              <option value="Bác sỹ">Bác sỹ</option>
+              <option value="Khối điều dưỡng, Y sĩ, KTV, Dược sĩ">Khối điều dưỡng, Y sĩ, KTV, Dược sĩ</option>
+            </select>
+          </div>
+          <div style="max-width:130px;"><button class="btn btn-primary btn-sm" id="btn-add-roster">+ Thêm nhân sự</button></div>
+        </div>
+        <div class="error-box" id="roster-error"></div>
+      </div>
+
+      <div class="panel" id="panel-holidays">
+        <h3>Danh mục ngày nghỉ lễ chính thức (hưởng nguyên lương)</h3>
+        <p class="muted" style="margin-top:0;">Dùng để tính cột "Số công làm ngày lễ (300% lương)" khi xuất "Bảng chấm công bảo hiểm". <b>Lưu ý:</b> luật chỉ ấn định ngày cụ thể cho Tết Dương lịch, Giỗ Tổ Hùng Vương, 30/4, 1/5, Quốc khánh 2/9 — riêng Tết Âm lịch luật chỉ quy định tổng 5 ngày, chọn đúng ngày nào do phòng khám tự quyết định, nên cần chị xác nhận/thêm đúng ngày thực tế mỗi dịp lễ, không tự động 100%.</p>
+        <table><thead><tr><th style="width:140px;">Ngày</th><th>Tên ngày lễ</th><th style="width:60px;"></th></tr></thead><tbody id="holidays-tbody"></tbody></table>
+        <div class="row" style="margin-top:14px;">
+          <div style="max-width:160px;"><label>Ngày</label><input type="date" id="new-holiday-ngay"></div>
+          <div><label>Tên ngày lễ</label><input type="text" id="new-holiday-ten" placeholder="Tết Nguyên đán (mùng 1)"></div>
+          <div style="max-width:130px;"><button class="btn btn-primary btn-sm" id="btn-add-holiday">+ Thêm ngày lễ</button></div>
+        </div>
+        <div class="error-box" id="holiday-error"></div>
       </div>
 
       <div class="panel">
