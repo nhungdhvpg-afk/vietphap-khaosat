@@ -648,11 +648,12 @@ function buildMauBaoHiem(monthResult, roster, holidays) {
 // ---------------------------------------------------------------------------
 // XEM XÉT CẢNH BÁO (xác nhận lỗi / bỏ qua có lý do) — lưu theo cặp
 // (người, loại cảnh báo) nên áp dụng lại được cho các tháng sau, xem
-// api/cham-cong-reviews.js và supabase/schema_cham_cong_warning_reviews.sql.
+// api/cham-cong-admin.js (resource=reviews) và
+// supabase/schema_cham_cong_warning_reviews.sql.
 // ---------------------------------------------------------------------------
 async function loadReviews() {
   try {
-    const { reviews } = await api('/api/cham-cong-reviews');
+    const { reviews } = await api('/api/cham-cong-admin?resource=reviews');
     reviewsMap = new Map(reviews.map((r) => [reviewKey(r.person_key, r.category), r]));
     renderReviewsAdminPanel(reviews);
   } catch (e) {
@@ -661,13 +662,13 @@ async function loadReviews() {
 }
 
 async function setReviewDecision(personKey, personDisplay, category, decision, note) {
-  await api('/api/cham-cong-reviews', { method: 'POST', body: JSON.stringify({ action: 'set', payload: { person_key: personKey, person_display: personDisplay, category, decision, note } }) });
+  await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'reviews', action: 'set', payload: { person_key: personKey, person_display: personDisplay, category, decision, note } }) });
   await loadReviews();
   if (lastResult) renderResults(lastResult);
 }
 
 async function deleteReviewDecision(personKey, category) {
-  await api('/api/cham-cong-reviews', { method: 'POST', body: JSON.stringify({ action: 'delete', payload: { person_key: personKey, category } }) });
+  await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'reviews', action: 'delete', payload: { person_key: personKey, category } }) });
   await loadReviews();
   if (lastResult) renderResults(lastResult);
 }
@@ -1459,11 +1460,11 @@ function exportMauBaoHiemExcel(monthResult, mau) {
 }
 
 // ---------------------------------------------------------------------------
-// QUẢN LÝ TÀI KHOẢN (chỉ CEO thấy — mirror api/cham-cong-accounts.js)
+// QUẢN LÝ TÀI KHOẢN (chỉ CEO thấy — mirror api/cham-cong-admin.js, resource=accounts)
 // ---------------------------------------------------------------------------
 async function loadAccounts() {
   try {
-    const { accounts } = await api('/api/cham-cong-accounts');
+    const { accounts } = await api('/api/cham-cong-admin?resource=accounts');
     const tbody = $('#accounts-tbody');
     tbody.innerHTML = accounts.map((a) => `
       <tr data-id="${a.id}">
@@ -1475,14 +1476,14 @@ async function loadAccounts() {
     tbody.querySelectorAll('.toggle-acct-manager').forEach((cb) => {
       cb.addEventListener('change', async (ev) => {
         const id = ev.target.closest('tr').dataset.id;
-        await api('/api/cham-cong-accounts', { method: 'POST', body: JSON.stringify({ action: 'update_permission', payload: { id, cham_cong_manager: ev.target.checked } }) });
+        await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'accounts', action: 'update_permission', payload: { id, cham_cong_manager: ev.target.checked } }) });
       });
     });
     tbody.querySelectorAll('.del-account').forEach((btn) => {
       btn.addEventListener('click', async (ev) => {
         const tr = ev.target.closest('tr');
         if (!confirm('Xoá tài khoản này?')) return;
-        await api('/api/cham-cong-accounts', { method: 'POST', body: JSON.stringify({ action: 'delete_account', payload: { id: tr.dataset.id } }) });
+        await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'accounts', action: 'delete_account', payload: { id: tr.dataset.id } }) });
         loadAccounts();
       });
     });
@@ -1497,7 +1498,7 @@ $('#btn-add-account').addEventListener('click', async () => {
   const cham_cong_manager = $('#new-acct-manager').checked;
   if (!email) { showError('#account-error', 'Nhập email.'); return; }
   try {
-    const result = await api('/api/cham-cong-accounts', { method: 'POST', body: JSON.stringify({ action: 'create_account', payload: { email, cham_cong_manager } }) });
+    const result = await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'accounts', action: 'create_account', payload: { email, cham_cong_manager } }) });
     alert(`Đã tạo tài khoản ${result.email}\nMật khẩu tạm: ${result.tempPassword}\n\nGửi lại 2 thông tin này cho nhân viên — họ nên đổi mật khẩu sau lần đăng nhập đầu tiên (Supabase chưa có màn "đổi mật khẩu" trong app này, có thể đặt lại trực tiếp trong Supabase Auth nếu cần).`);
     $('#new-acct-email').value = '';
     $('#new-acct-manager').checked = false;
@@ -1514,7 +1515,7 @@ const KHOI_ORDER = ['Khối hành chính', 'Bác sỹ', 'Khối điều dưỡng
 
 async function loadRoster() {
   try {
-    const { roster } = await api('/api/cham-cong-roster');
+    const { roster } = await api('/api/cham-cong-admin?resource=roster');
     rosterList = roster;
     const tbody = $('#roster-tbody');
     if (!tbody) return;
@@ -1532,7 +1533,7 @@ async function loadRoster() {
       cb.addEventListener('change', async (ev) => {
         const tr = ev.target.closest('tr');
         const p = roster.find((x) => x.id === tr.dataset.id);
-        await api('/api/cham-cong-roster', { method: 'POST', body: JSON.stringify({ action: 'upsert', payload: Object.assign({}, p, { active: ev.target.checked }) }) });
+        await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'roster', action: 'upsert', payload: Object.assign({}, p, { active: ev.target.checked }) }) });
         loadRoster();
       });
     });
@@ -1540,7 +1541,7 @@ async function loadRoster() {
       btn.addEventListener('click', async (ev) => {
         const tr = ev.target.closest('tr');
         if (!confirm('Xoá hẳn người này khỏi danh sách? (Nếu chỉ nghỉ việc tạm thời, nên bỏ tick "Đang làm" thay vì xoá, để giữ lịch sử.)')) return;
-        await api('/api/cham-cong-roster', { method: 'POST', body: JSON.stringify({ action: 'delete', payload: { id: tr.dataset.id } }) });
+        await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'roster', action: 'delete', payload: { id: tr.dataset.id } }) });
         loadRoster();
       });
     });
@@ -1558,7 +1559,7 @@ if (btnAddRoster) btnAddRoster.addEventListener('click', async () => {
   const sttVal = $('#new-roster-stt').value;
   if (!ho_ten) { showError('#roster-error', 'Nhập họ và tên.'); return; }
   try {
-    await api('/api/cham-cong-roster', { method: 'POST', body: JSON.stringify({ action: 'upsert', payload: { stt: sttVal === '' ? null : Number(sttVal), ho_ten, ngach_bac, khoi, active: true } }) });
+    await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'roster', action: 'upsert', payload: { stt: sttVal === '' ? null : Number(sttVal), ho_ten, ngach_bac, khoi, active: true } }) });
     $('#new-roster-stt').value = '';
     $('#new-roster-hoten').value = '';
     $('#new-roster-ngachbac').value = '';
@@ -1573,7 +1574,7 @@ if (btnAddRoster) btnAddRoster.addEventListener('click', async () => {
 // ---------------------------------------------------------------------------
 async function loadHolidays() {
   try {
-    const { holidays } = await api('/api/cham-cong-holidays');
+    const { holidays } = await api('/api/cham-cong-admin?resource=holidays');
     holidaysList = holidays;
     const tbody = $('#holidays-tbody');
     if (!tbody) return;
@@ -1588,7 +1589,7 @@ async function loadHolidays() {
       btn.addEventListener('click', async (ev) => {
         const tr = ev.target.closest('tr');
         if (!confirm('Xoá ngày nghỉ lễ này?')) return;
-        await api('/api/cham-cong-holidays', { method: 'POST', body: JSON.stringify({ action: 'delete', payload: { id: tr.dataset.id } }) });
+        await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'holidays', action: 'delete', payload: { id: tr.dataset.id } }) });
         loadHolidays();
       });
     });
@@ -1604,7 +1605,7 @@ if (btnAddHoliday) btnAddHoliday.addEventListener('click', async () => {
   const ten_le = $('#new-holiday-ten').value.trim();
   if (!ngay || !ten_le) { showError('#holiday-error', 'Nhập đủ ngày và tên ngày lễ.'); return; }
   try {
-    await api('/api/cham-cong-holidays', { method: 'POST', body: JSON.stringify({ action: 'upsert', payload: { ngay, ten_le } }) });
+    await api('/api/cham-cong-admin', { method: 'POST', body: JSON.stringify({ resource: 'holidays', action: 'upsert', payload: { ngay, ten_le } }) });
     $('#new-holiday-ngay').value = '';
     $('#new-holiday-ten').value = '';
     loadHolidays();
