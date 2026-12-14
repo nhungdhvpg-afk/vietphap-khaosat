@@ -37,20 +37,30 @@
     return { dateKey: dateKeyOf(start), start, end };
   }
 
-  // Tên thủ thuật HIS xuất ra (nhiều biến thể mô tả khác nhau) -> đúng 6 mã
-  // dùng trong "Chia thủ thuật" — khớp theo TIỀN TỐ, không khớp nguyên văn,
-  // vì HIS ghi nhiều cách khác nhau cho cùng 1 loại (VD "Xoa bóp bấm huyệt
-  // bằng tay" / "...điều trị đau lưng" / "...điều trị đau do thoái hóa
-  // khớp" đều là XBBH). Tên nào không khớp tiền tố nào ở đây rơi vào "chưa
-  // nhận diện được" — hiển thị riêng để bổ sung thêm, KHÔNG âm thầm bỏ qua.
-  const METHOD_PREFIX_MAP = [
-    ['Xoa bóp bấm huyệt', 'XBBH'],
-    ['Điện châm', 'DC'],
-    ['Hào châm', 'HC'],
-    ['Thủy châm', 'TC'],
-    ['Xông hơi', 'XH'],
-    ['Cứu', 'CN'],
-    ['Giác hơi', 'GH'],
+  // Tên thủ thuật HIS xuất ra (nhiều biến thể mô tả khác nhau) -> đúng 7 mã
+  // dùng trong "Chia thủ thuật" — khớp theo "CÓ CHỨA" cụm từ khoá ở BẤT KỲ
+  // đâu trong tên (không chỉ đứng đầu), không phân biệt hoa/thường, vì HIS
+  // ghi nhiều cách khác nhau cho cùng 1 loại (VD "Xoa bóp bấm huyệt bằng
+  // tay" / "...điều trị đau lưng" / "...điều trị đau do thoái hóa khớp" đều
+  // là XBBH — cứ có cụm "Thủy châm"/"Điện châm"/... ở đâu trong tên là hiểu
+  // thuộc đúng nghiệp vụ đó nói chung).
+  //
+  // Riêng 'Cứu' (Cứu ngải) vẫn giữ "BẮT ĐẦU BẰNG" (không dùng "có chứa")
+  // — đây là từ khoá ĐƠN, NGẮN, nên nếu dùng "có chứa" sẽ có nguy cơ lẫn
+  // vào giữa 1 câu khác không liên quan nếu HIS sau này đổi cách ghi (VD
+  // tên nào đó lỡ có chữ "...cứu..." ở giữa) — các từ khoá còn lại đều là
+  // cụm ít nhất 2 chữ nên an toàn hơn nhiều, không có rủi ro này.
+  //
+  // Tên nào không khớp từ khoá nào ở đây rơi vào "chưa nhận diện được" —
+  // hiển thị riêng để bổ sung thêm, KHÔNG âm thầm bỏ qua.
+  const METHOD_KEYWORD_MAP = [
+    ['Xoa bóp bấm huyệt', 'XBBH', 'contains'],
+    ['Điện châm', 'DC', 'contains'],
+    ['Hào châm', 'HC', 'contains'],
+    ['Thủy châm', 'TC', 'contains'],
+    ['Xông hơi', 'XH', 'contains'],
+    ['Giác hơi', 'GH', 'contains'],
+    ['Cứu', 'CN', 'startsWith'],
   ];
 
   // Thủ thuật nào bắt buộc 1 người làm LIÊN TỤC suốt cả lượt (tay luôn phải
@@ -68,9 +78,11 @@
   // chị tự đối soát tay làm mẫu.
   const CONTINUOUS_PERFORMER_CODES = new Set(['XBBH', 'CN', 'GH']);
   function mapMethodToCode(text) {
-    const t = String(text || '').trim();
-    for (const [prefix, code] of METHOD_PREFIX_MAP) {
-      if (t.startsWith(prefix)) return code;
+    const t = String(text || '').trim().toLowerCase();
+    for (const [keyword, code, mode] of METHOD_KEYWORD_MAP) {
+      const kw = keyword.toLowerCase();
+      const matched = mode === 'startsWith' ? t.startsWith(kw) : t.includes(kw);
+      if (matched) return code;
     }
     return null;
   }
