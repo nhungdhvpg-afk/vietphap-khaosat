@@ -4,6 +4,9 @@
   "functions": {
     "api/cham-cong-whoami.js": {
       "maxDuration": 300
+    },
+    "api/dieu-phoi.js": {
+      "maxDuration": 90
     }
   }
 }

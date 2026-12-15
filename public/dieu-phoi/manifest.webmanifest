@@ -1,0 +1,17 @@
+{
+  "name": "Điều phối CEO — Việt Pháp",
+  "short_name": "Điều phối",
+  "description": "Trợ lý điều phối công việc của CEO Phòng khám Đa khoa Việt Pháp",
+  "lang": "vi",
+  "start_url": "/dieu-phoi/",
+  "scope": "/dieu-phoi/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F8F3",
+  "theme_color": "#0E6B24",
+  "icons": [
+    { "src": "/dieu-phoi/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/dieu-phoi/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/dieu-phoi/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -5,7 +5,9 @@
   "description": "App khảo sát trải nghiệm khách hàng - Phòng khám Đa khoa Việt Pháp",
   "scripts": {
     "build": "node scripts/generate-config.js",
-    "start": "npx serve public"
+    "start": "npx serve public",
+    "test": "node --test tests/dieu-phoi.test.js",
+    "dieu-phoi:thu": "DP_MOCK=1 node scripts/dp-dev-server.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
