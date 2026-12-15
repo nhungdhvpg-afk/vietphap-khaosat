@@ -4,7 +4,7 @@
 // Bảo mật:
 // - Mọi action (trừ cau-hinh, dang-nhap) đều cần vé đăng nhập hợp lệ của đúng
 //   email trong DP_ALLOWED_EMAIL.
-// - API key (Gemini, tài khoản dịch vụ Google) chỉ nằm ở máy chủ.
+// - API key (Claude, tài khoản dịch vụ Google) chỉ nằm ở máy chủ.
 // - App KHÔNG tự gửi tin nhắn, KHÔNG tự thanh toán, KHÔNG xóa dòng trên Sheet.
 const D = require('./_lib/dieuPhoi/defaults');
 const R = require('./_lib/dieuPhoi/rules');
@@ -13,11 +13,11 @@ const google = require('./_lib/dieuPhoi/google');
 const { createStore, sheetsBackend } = require('./_lib/dieuPhoi/store');
 const { todayVN, nowVN, fmtVN } = require('./_lib/dieuPhoi/dates');
 const { heuristicItems, postProcess, sourceLabel, buildDict } = require('./_lib/dieuPhoi/extract');
-const { extractWithGemini } = require('./_lib/dieuPhoi/gemini');
+const { extractWithClaude } = require('./_lib/dieuPhoi/claude');
 const { redact } = require('./_lib/dieuPhoi/privacy');
 const { nfc } = require('./_lib/dieuPhoi/text');
 
-const MAX_AUDIO_BYTES = 4.3 * 1024 * 1024;
+const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_TEXT = 20000;
 
 function isMock() {
@@ -45,7 +45,7 @@ async function readRaw(req) {
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > MAX_AUDIO_BYTES + 1024) throw new HttpError(413, 'Dữ liệu gửi lên quá lớn.');
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Dữ liệu gửi lên quá lớn.');
     chunks.push(c);
   }
   return Buffer.concat(chunks);
@@ -100,7 +100,7 @@ async function loadContext(store) {
 async function actConfig(req, res) {
   const missing = [];
   if (!isMock()) {
-    ['DP_ALLOWED_EMAIL', 'DP_GOOGLE_CLIENT_ID', 'DP_SESSION_SECRET', 'DP_SHEET_ID', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'GEMINI_API_KEY']
+    ['DP_ALLOWED_EMAIL', 'DP_GOOGLE_CLIENT_ID', 'DP_SESSION_SECRET', 'DP_SHEET_ID', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'ANTHROPIC_API_KEY']
       .forEach((k) => { if (!process.env[k]) missing.push(k); });
   }
   res.status(200).json({ googleClientId: process.env.DP_GOOGLE_CLIENT_ID || '', mock: isMock(), thieu_cau_hinh: missing });
@@ -178,26 +178,11 @@ async function actLoad(req, res, email) {
 
 async function actExtract(req, res) {
   requirePost(req);
-  const ctype = String(req.headers['content-type'] || '');
-  let input;
-  let kind;
-  if (ctype.startsWith('application/octet-stream')) {
-    const buf = await readRaw(req);
-    if (!buf.length) throw new HttpError(400, 'Không nhận được ghi âm.');
-    if (buf.length > MAX_AUDIO_BYTES) throw new HttpError(413, 'Ghi âm quá dài, chị nói ngắn hơn (tối đa khoảng 2 phút).');
-    const mimeType = String(req.headers['x-audio-type'] || 'audio/wav').split(';')[0].trim();
-    if (!/^audio\/[a-z0-9.+-]+$/i.test(mimeType)) throw new HttpError(400, 'Định dạng ghi âm không hợp lệ.');
-    input = { audio: { buffer: buf, mimeType } };
-    kind = 'audio';
-  } else {
-    const body = await readJson(req);
-    const text = nfc(String(body.text || '')).trim();
-    if (!text) throw new HttpError(400, 'Chị chưa nhập nội dung.');
-    if (text.length > MAX_TEXT) throw new HttpError(413, 'Nội dung quá dài, chị chia nhỏ ra giúp em.');
-    const r = redact(text); // che dữ liệu nhạy cảm TRƯỚC khi gửi cho AI
-    input = { text: r.text, redacted: r.found };
-    kind = 'text';
-  }
+  const body = await readJson(req);
+  const text = nfc(String(body.text || '')).trim();
+  if (!text) throw new HttpError(400, 'Chị chưa nhập nội dung.');
+  if (text.length > MAX_TEXT) throw new HttpError(413, 'Nội dung quá dài, chị chia nhỏ ra giúp em.');
+  const red = redact(text); // che dữ liệu nhạy cảm TRƯỚC khi gửi cho AI
 
   const store = getStore();
   const { settings, dictRows, tasks } = await loadContext(store);
@@ -211,35 +196,27 @@ async function actExtract(req, res) {
     mangList: Array.from(new Set(tasks.map((t) => t.mang).filter(Boolean))),
   };
 
-  let ai = null;
-  let mode = 'gemini';
   const notices = [];
-  if (input.redacted && input.redacted.length) notices.push(`Đã che dữ liệu nhạy cảm trước khi gửi AI: ${input.redacted.join(', ')}.`);
-  const canAI = Boolean(process.env.GEMINI_API_KEY);
-  if (canAI) {
+  if (red.found.length) notices.push(`Đã che dữ liệu nhạy cảm trước khi gửi AI: ${red.found.join(', ')}.`);
+  let items = null;
+  let mode = 'claude';
+  if (process.env.ANTHROPIC_API_KEY) {
     try {
-      ai = await extractWithGemini(ctx, input);
+      const ai = await extractWithClaude(ctx, { text: red.text });
+      items = Array.isArray(ai.viec) ? ai.viec : [];
     } catch (e) {
-      if (kind === 'audio') throw new HttpError(502, `Không xử lý được ghi âm: ${e.message} Chị gõ/dán chữ vào ô bên dưới giúp em.`);
-      notices.push(`AI tạm lỗi (${e.message}). Em đã tách bằng quy tắc đơn giản — chị kiểm tra kỹ hơn.`);
+      notices.push(`AI tạm lỗi (${e.message}) Em đã tách bằng quy tắc đơn giản — chị kiểm tra kỹ hơn.`);
     }
-  } else if (kind === 'audio') {
-    throw new HttpError(500, 'Chưa cấu hình GEMINI_API_KEY nên chưa xử lý được giọng nói. Chị gõ/dán chữ giúp em.');
   } else {
-    notices.push('Chưa có GEMINI_API_KEY: em tách bằng quy tắc đơn giản.');
+    notices.push('Chưa có ANTHROPIC_API_KEY: em tách bằng quy tắc đơn giản.');
   }
-  let items;
-  let transcript = '';
-  if (ai) {
-    items = Array.isArray(ai.viec) ? ai.viec : [];
-    transcript = redact(nfc(ai.ban_chep_loi || '')).text;
-  } else {
+  if (!items) {
     mode = 'don_gian';
-    items = heuristicItems(input.text, ctx, ctx.dict);
+    items = heuristicItems(red.text, ctx, ctx.dict);
   }
-  const drafts = postProcess(items, ctx, sourceLabel(kind));
+  const drafts = postProcess(items, ctx, sourceLabel());
   if (!drafts.length) notices.push('Em không tìm thấy việc nào trong nội dung này.');
-  res.status(200).json({ che_do: mode, ban_chep_loi: transcript, thong_bao: notices, drafts });
+  res.status(200).json({ che_do: mode, thong_bao: notices, drafts });
 }
 
 const LOG_FIELDS = ['viec', 'mang', 'tru_cot', 'nguoi', 'han', 'uu_tien', 'trang_thai', 'can_chi', 'hien_trang'];

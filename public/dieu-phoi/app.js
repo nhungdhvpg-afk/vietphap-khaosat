@@ -4,7 +4,6 @@
   'use strict';
 
   var API = '/api/dieu-phoi';
-  var MAX_REC_SEC = 120;
   var S = {
     token: localStorage.getItem('dp_token') || '',
     view: 'home',
@@ -161,7 +160,7 @@
     var html = '<header class="top"><img src="/dieu-phoi/icon-192.png" alt=""><div><div class="t">Điều phối CEO</div>' +
       '<div class="s">' + esc(d.hom_nay_vn) + ' · ' + esc(vnNow()) + (k ? ' · ' + esc(k.text) : '') + '</div></div><div class="sp"></div>' +
       '<button class="btn btn-sm" id="reload" title="Tải lại">↻</button></header><div class="wrap" id="main"></div>' +
-      '<nav class="bottom">' + navBtn('home', '★', 'Hôm nay') + navBtn('nhap', '🎙', 'Nhập việc') + navBtn('ds', '☰', 'Danh sách') + navBtn('caidat', '⚙', 'Cài đặt') + '</nav>';
+      '<nav class="bottom">' + navBtn('home', '★', 'Hôm nay') + navBtn('nhap', '✎', 'Nhập việc') + navBtn('ds', '☰', 'Danh sách') + navBtn('caidat', '⚙', 'Cài đặt') + '</nav>';
     $('#app').innerHTML = html;
     $all('nav.bottom button').forEach(function (b) { b.onclick = function () { S.view = b.dataset.v; render(); window.scrollTo(0, 0); }; });
     $('#reload').onclick = function () { load().then(render).then(function () { toast('Đã tải lại'); }).catch(function (e) { toast(e.message, 4000); }); };
@@ -340,29 +339,31 @@
   }
 
   // ------------------------------------------------------------ NHẬP VIỆC
-  var REC = { rec: null, stream: null, chunks: [], t0: 0, timer: null };
+  // Giọng nói: dùng nút micro có sẵn trên bàn phím (iPhone, Android, Windows Win+H)
+  // để đọc thành chữ, rồi Claude tách việc. Không ghi âm, không gửi file âm thanh.
+  function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function dictationTip() {
+    if (isIOS()) return 'Chạm vào ô bên dưới, rồi bấm biểu tượng 🎙 micro ở góc dưới bàn phím iPhone và đọc. Đọc xong bấm "Tách việc".';
+    if (/Android/.test(navigator.userAgent)) return 'Chạm vào ô bên dưới, bấm biểu tượng 🎙 micro trên bàn phím và đọc. Đọc xong bấm "Tách việc".';
+    if (/Windows/.test(navigator.userAgent)) return 'Bấm vào ô bên dưới, nhấn phím Windows + H để đọc bằng giọng nói (lần đầu chọn ngôn ngữ Tiếng Việt). Đọc xong bấm "Tách việc".';
+    return 'Bấm vào ô bên dưới và đọc bằng micro của bàn phím, hoặc gõ/dán chữ. Xong bấm "Tách việc".';
+  }
 
   function renderInput(box) {
-    var h = '<h2>Nói hoặc gõ việc cần làm</h2>' +
-      '<p class="muted">Nói dồn nhiều việc một lần cũng được. Ví dụ: "Mai nhắc Hoàng đối chiếu công nợ Metalab, hỏi lại chị Thanh danh sách hồ sơ sai quý 3, với gọi Hùng chốt lịch."</p>' +
-      '<button class="rec" id="recBtn"><span class="i">🎙</span><span id="recLbl">Bấm để nói</span></button>' +
-      '<p class="center muted" id="recInfo">Tối đa ' + (MAX_REC_SEC / 60) + ' phút. Bấm lần nữa để dừng và gửi.</p>' +
-      '<label class="f">Hoặc gõ / dán chữ (đoạn chat Zalo, ghi chú…)</label>' +
-      '<textarea id="txt" rows="4" placeholder="Gõ hoặc dán vào đây…">' + esc(S.inputText) + '</textarea>' +
-      '<button class="btn btn-p btn-block" id="tachBtn" style="margin-top:8px">Tách việc</button>' +
+    var h = '<h2>Đọc hoặc gõ việc cần làm</h2>' +
+      '<div class="banner info">🎙 ' + esc(dictationTip()) + '</div>' +
+      '<p class="muted">Nói dồn nhiều việc một lần cũng được. Ví dụ: "Mai nhắc Hoàng đối chiếu công nợ Metalab, hỏi lại chị Thanh danh sách hồ sơ sai quý 3, với gọi Hùng chốt lịch." Dán đoạn chat Zalo cũng được.</p>' +
+      '<textarea id="txt" rows="6" placeholder="Đọc hoặc gõ / dán vào đây…">' + esc(S.inputText) + '</textarea>' +
+      '<div class="row" style="margin-top:8px"><button class="btn" id="xoaTxt">Xóa chữ</button><button class="btn btn-p" style="flex:1" id="tachBtn">Tách việc</button></div>' +
       '<div id="drafts"></div>';
     box.innerHTML = h;
     $('#txt').oninput = function () { S.inputText = this.value; };
+    $('#xoaTxt').onclick = function () { S.inputText = ''; $('#txt').value = ''; $('#txt').focus(); };
     $('#tachBtn').onclick = function () {
       var text = $('#txt').value.trim();
-      if (!text) { toast('Chị chưa nhập nội dung'); return; }
+      if (!text) { toast('Chị chưa nhập nội dung'); $('#txt').focus(); return; }
       extract({ body: { text: text } });
     };
-    $('#recBtn').onclick = toggleRec;
-    if (!window.MediaRecorder || !navigator.mediaDevices) {
-      $('#recBtn').disabled = true;
-      $('#recInfo').textContent = 'Trình duyệt này chưa ghi âm được — chị dùng ô gõ/dán bên dưới.';
-    }
     renderDrafts();
   }
 
@@ -370,16 +371,14 @@
     S.busy = on;
     var b = $('#tachBtn');
     if (b) { b.disabled = on; b.innerHTML = on ? '<span class="spin"></span> ' + esc(msg || 'Đang xử lý…') : 'Tách việc'; }
-    var r = $('#recBtn');
-    if (r && !REC.rec) r.disabled = on;
   }
 
   function extract(opts) {
     if (S.drafts && S.drafts.length && !confirm('Danh sách nháp hiện tại chưa lưu sẽ bị thay. Tiếp tục?')) return;
-    setBusy(true, opts.raw ? 'Đang nghe và tách việc…' : 'Đang tách việc…');
+    setBusy(true, 'Claude đang tách việc…');
     api('tach', opts).then(function (j) {
       S.drafts = j.drafts.map(function (d) { d.bo = false; d.quyet_dinh = ''; d.mo_ho_da_chon = ''; return d; });
-      S.extractInfo = { che_do: j.che_do, ban_chep_loi: j.ban_chep_loi, thong_bao: j.thong_bao };
+      S.extractInfo = { che_do: j.che_do, thong_bao: j.thong_bao };
       setBusy(false);
       renderDrafts();
       var el = $('#drafts'); if (el) el.scrollIntoView({ behavior: 'smooth' });
@@ -387,78 +386,6 @@
       setBusy(false);
       toast(e.message, 6000);
       var el = $('#drafts'); if (el) el.innerHTML = '<div class="banner err">' + esc(e.message) + '</div>';
-    });
-  }
-
-  // ----- ghi âm: ghi bằng MediaRecorder, đổi sang WAV 16 kHz mono trước khi gửi
-  function toggleRec() {
-    if (REC.rec) { REC.rec.stop(); return; }
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-      REC.stream = stream;
-      REC.chunks = [];
-      var rec;
-      try { rec = new MediaRecorder(stream); } catch (e) { toast('Không ghi âm được: ' + e.message, 5000); return; }
-      REC.rec = rec;
-      rec.ondataavailable = function (e) { if (e.data && e.data.size) REC.chunks.push(e.data); };
-      rec.onstop = onRecStop;
-      rec.start();
-      REC.t0 = Date.now();
-      $('#recBtn').classList.add('on');
-      $('#recLbl').textContent = 'Đang nghe… 0:00';
-      REC.timer = setInterval(function () {
-        var s = Math.floor((Date.now() - REC.t0) / 1000);
-        var l = $('#recLbl'); if (l) l.textContent = 'Đang nghe… ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-        if (s >= MAX_REC_SEC && REC.rec && REC.rec.state === 'recording') REC.rec.stop();
-      }, 250);
-    }).catch(function () { toast('Chị cho phép app dùng micro trong cài đặt trình duyệt giúp em.', 5000); });
-  }
-
-  function onRecStop() {
-    clearInterval(REC.timer);
-    var type = (REC.rec && REC.rec.mimeType) || 'audio/mp4';
-    var blob = new Blob(REC.chunks, { type: type });
-    if (REC.stream) REC.stream.getTracks().forEach(function (t) { t.stop(); });
-    REC.rec = null; REC.stream = null; REC.chunks = [];
-    var btn = $('#recBtn'); if (btn) btn.classList.remove('on');
-    var l = $('#recLbl'); if (l) l.textContent = 'Bấm để nói';
-    if (blob.size < 1000) { toast('Ghi âm quá ngắn'); return; }
-    setBusy(true, 'Đang chuẩn bị ghi âm…');
-    toWav16k(blob).then(function (wav) {
-      if (wav.size > 4.2 * 1024 * 1024) throw new Error('quá dài');
-      return { data: wav, type: 'audio/wav' };
-    }).catch(function () {
-      return { data: blob, type: type.split(';')[0] }; // gửi nguyên bản nếu không đổi được
-    }).then(function (a) {
-      setBusy(false);
-      extract({ raw: a.data, headers: { 'Content-Type': 'application/octet-stream', 'X-Audio-Type': a.type } });
-    });
-  }
-
-  function toWav16k(blob) {
-    return blob.arrayBuffer().then(function (ab) {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      var ctx = new AC();
-      return new Promise(function (res, rej) { ctx.decodeAudioData(ab, res, rej); }).then(function (buf) {
-        if (ctx.close) ctx.close();
-        var rate = 16000, src = buf.sampleRate, n = buf.length, ch = buf.numberOfChannels;
-        var mono = new Float32Array(n);
-        for (var c = 0; c < ch; c++) { var d = buf.getChannelData(c); for (var i = 0; i < n; i++) mono[i] += d[i] / ch; }
-        var ratio = src / rate, outLen = Math.floor(n / ratio);
-        var pcm = new Int16Array(outLen);
-        for (var o = 0; o < outLen; o++) {
-          var a = Math.floor(o * ratio), b = Math.min(n, Math.floor((o + 1) * ratio)), sum = 0, cnt = 0;
-          for (var j = a; j < b; j++) { sum += mono[j]; cnt++; }
-          var v = cnt ? sum / cnt : mono[a] || 0;
-          v = Math.max(-1, Math.min(1, v));
-          pcm[o] = v < 0 ? v * 0x8000 : v * 0x7fff;
-        }
-        var header = new ArrayBuffer(44), dv = new DataView(header);
-        function w(off, s) { for (var k = 0; k < s.length; k++) dv.setUint8(off + k, s.charCodeAt(k)); }
-        w(0, 'RIFF'); dv.setUint32(4, 36 + pcm.byteLength, true); w(8, 'WAVE'); w(12, 'fmt ');
-        dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, rate, true);
-        dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, pcm.byteLength, true);
-        return new Blob([header, pcm.buffer], { type: 'audio/wav' });
-      });
     });
   }
 
@@ -471,7 +398,6 @@
     var info = S.extractInfo || {};
     var h = '<h2>Danh sách nháp (' + S.drafts.length + ' việc) — chị duyệt rồi bấm "Lưu tất cả"</h2>';
     (info.thong_bao || []).forEach(function (m) { h += '<div class="banner warn">' + esc(m) + '</div>'; });
-    if (info.ban_chep_loi) h += '<details><summary>Xem lời chị vừa nói (bản chép)</summary><div class="card muted">' + esc(info.ban_chep_loi) + '</div></details>';
     h += S.drafts.map(draftCard).join('');
     h += '<div style="height:70px"></div>';
     el.innerHTML = h + datalistNguoi() + '<datalist id="dlMang">' + Array.from(new Set(S.data.tasks.map(function (t) { return t.mang; }).filter(Boolean))).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>';

@@ -1,7 +1,7 @@
 // Service worker của app Điều phối CEO.
 // - Luôn lấy bản mới nhất từ mạng; chỉ dùng bản lưu tạm khi mất mạng.
 // - KHÔNG bao giờ lưu tạm dữ liệu /api (việc, cài đặt, từ điển).
-const CACHE = 'dieu-phoi-v1';
+const CACHE = 'dieu-phoi-v2';
 const SHELL = ['/dieu-phoi/', '/dieu-phoi/app.js', '/dieu-phoi/manifest.webmanifest', '/dieu-phoi/icon-192.png'];
 
 self.addEventListener('install', (e) => {
