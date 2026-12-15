@@ -228,3 +228,83 @@ test('gọi Claude đúng khuôn: Opus 5.5, structured outputs, fallback, nội 
   const refused = { beta: { messages: { stream() { return { finalMessage: async () => ({ stop_reason: 'refusal', content: [] }) }; } } } };
   await assert.rejects(extractWithClaude(ctx(), { text: 'x' }, refused), /từ chối/);
 });
+
+test('kết nối trong app: đăng nhập CEO bằng Supabase, tải file khóa, mã hóa, chỉ chủ app vào được', async () => {
+  const path = require('path');
+  const crypto = require('crypto');
+  const ketNoi = require('../api/_lib/dieuPhoi/ketNoi');
+  const saved = { env: { ...process.env }, fetch: global.fetch };
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'khoa-supabase-gia-de-thu';
+  delete process.env.DP_MOCK; delete process.env.DP_SESSION_SECRET; delete process.env.DP_ALLOWED_EMAIL;
+  delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON; delete process.env.DP_SHEET_ID;
+  let box = null;
+  ketNoi.setVault({ read: async () => box, write: async (o) => { box = o; } });
+
+  // Supabase giả: 2 tài khoản CEO + 1 nhân viên.
+  const users = { 'tk-chi': { id: 'u1', email: 'chi@vp.vn', role: 'ceo' }, 'tk-ceo2': { id: 'u2', email: 'khac@vp.vn', role: 'ceo' }, 'tk-nv': { id: 'u3', email: 'nv@vp.vn', role: 'cham_cong_staff' } };
+  const adminPath = path.resolve(__dirname, '../api/_lib/supabaseAdmin.js');
+  require.cache[adminPath] = { id: adminPath, filename: adminPath, loaded: true, exports: { getSupabaseAdmin: () => ({
+    auth: { getUser: async (t) => (users[t] ? { data: { user: { id: users[t].id, email: users[t].email } } } : { error: { message: 'bad' } }) },
+    from: () => ({ select: () => ({ eq: (_k, id) => ({ maybeSingle: async () => ({ data: Object.values(users).find((u) => u.id === id) || null }) }) }) }),
+  }) } };
+
+  // Google giả: cấp mã truy cập + trả tên các tab.
+  global.fetch = async (url) => {
+    if (String(url).includes('oauth2.googleapis.com/token')) return { ok: true, json: async () => ({ access_token: 'at', expires_in: 3600 }) };
+    if (String(url).includes('sheets.googleapis.com')) return { ok: true, status: 200, json: async () => ({ sheets: [{ properties: { title: 'Bảng điều phối CEO' } }] }) };
+    throw new Error('fetch ngoài dự kiến ' + url);
+  };
+  const handler = require('../api/dieu-phoi.js');
+  const call = async (action, { method = 'GET', body, token } = {}) => {
+    const res = { code: 0, out: null, headers: {}, headersSent: false, setHeader() {}, status(c) { this.code = c; return this; }, json(o) { this.out = o; this.headersSent = true; return this; } };
+    await handler({ method, query: { action }, headers: token ? { authorization: 'Bearer ' + token } : {}, body }, res);
+    return res;
+  };
+  try {
+    const nv = await call('dang-nhap', { method: 'POST', body: { access_token: 'tk-nv' } });
+    assert.equal(nv.code, 403);
+    const sai = await call('dang-nhap', { method: 'POST', body: { access_token: 'sai' } });
+    assert.equal(sai.code, 401);
+
+    const lg = await call('dang-nhap', { method: 'POST', body: { access_token: 'tk-chi' } });
+    assert.equal(lg.code, 200);
+    assert.equal(lg.out.da_ket_noi, false);
+    const tk = lg.out.token;
+
+    const chua = await call('tai-du-lieu', { token: tk });
+    assert.equal(chua.code, 409);
+    assert.equal(chua.out.chua_ket_noi, true);
+
+    const loiFile = await call('ket-noi', { method: 'POST', token: tk, body: { file_khoa: '{"a":1}' } });
+    assert.equal(loiFile.code, 400);
+
+    const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const file = JSON.stringify({ type: 'service_account', project_id: 'p', client_email: 'app@p.iam.gserviceaccount.com', private_key: pem });
+    const ok = await call('ket-noi', { method: 'POST', token: tk, body: { file_khoa: file } });
+    assert.equal(ok.code, 200, JSON.stringify(ok.out));
+    assert.equal(ok.out.sheet_id, D.SHEET_ID_MAC_DINH);
+    assert.ok(box && box.data && !JSON.stringify(box).includes('PRIVATE KEY'), 'file khóa phải được mã hóa');
+
+    const xem = await call('ket-noi', { token: tk });
+    assert.equal(xem.out.da_ket_noi, true);
+    assert.equal(xem.out.chu_app, 'chi@vp.vn');
+    assert.equal(JSON.stringify(xem.out).includes('PRIVATE KEY'), false, 'không trả file khóa về trình duyệt');
+
+    // Sau khi chị là chủ app: CEO khác không đăng nhập được, vé cũ của họ cũng hết hiệu lực.
+    const khac = await call('dang-nhap', { method: 'POST', body: { access_token: 'tk-ceo2' } });
+    assert.equal(khac.code, 403);
+    const veKhac = require('../api/_lib/dieuPhoi/session').sign('khac@vp.vn');
+    assert.equal((await call('ket-noi', { token: veKhac })).code, 401);
+
+    // Đổi link Sheet sai thì báo lỗi, không lưu.
+    const linkSai = await call('ket-noi', { method: 'POST', token: tk, body: { sheet: 'abc' } });
+    assert.equal(linkSai.code, 400);
+    assert.equal(ketNoi.parseSheetId('https://docs.google.com/spreadsheets/d/1wy9Z9_LdQI3deL5mLa8p31MxlFHnwko_DldE-UUUbKE/edit#gid=0'), '1wy9Z9_LdQI3deL5mLa8p31MxlFHnwko_DldE-UUUbKE');
+  } finally {
+    process.env = saved.env;
+    global.fetch = saved.fetch;
+    delete require.cache[adminPath];
+    ketNoi.setVault(null);
+  }
+});

@@ -2,14 +2,18 @@
 // Gọi theo dạng /api/dieu-phoi?action=<tên việc>.
 //
 // Bảo mật:
-// - Mọi action (trừ cau-hinh, dang-nhap) đều cần vé đăng nhập hợp lệ của đúng
-//   email trong DP_ALLOWED_EMAIL.
-// - API key (Claude, tài khoản dịch vụ Google) chỉ nằm ở máy chủ.
+// - Đăng nhập bằng tài khoản Supabase sẵn có (email + mật khẩu như trang Nhập hóa đơn);
+//   chỉ tài khoản vai trò CEO được vào. Người kết nối Google Sheet đầu tiên thành
+//   "chủ app"; từ đó chỉ đúng email đó dùng được (hoặc email trong DP_ALLOWED_EMAIL nếu có).
+// - Mọi action (trừ cau-hinh, dang-nhap) đều cần vé đăng nhập hợp lệ của chủ app.
+// - API key (Claude) và file khóa Google chỉ nằm ở máy chủ (file khóa được mã hóa
+//   trong kho riêng tư — xem _lib/dieuPhoi/ketNoi.js).
 // - App KHÔNG tự gửi tin nhắn, KHÔNG tự thanh toán, KHÔNG xóa dòng trên Sheet.
 const D = require('./_lib/dieuPhoi/defaults');
 const R = require('./_lib/dieuPhoi/rules');
 const session = require('./_lib/dieuPhoi/session');
 const google = require('./_lib/dieuPhoi/google');
+const ketNoi = require('./_lib/dieuPhoi/ketNoi');
 const { createStore, sheetsBackend } = require('./_lib/dieuPhoi/store');
 const { todayVN, nowVN, fmtVN } = require('./_lib/dieuPhoi/dates');
 const { heuristicItems, postProcess, sourceLabel, buildDict } = require('./_lib/dieuPhoi/extract');
@@ -24,18 +28,20 @@ function isMock() {
   return process.env.DP_MOCK === '1' && !process.env.VERCEL;
 }
 
-function getStore() {
+class HttpError extends Error {
+  constructor(status, message, extra) { super(message); this.status = status; this.extra = extra || null; }
+}
+
+const MAIN_TAB = () => (process.env.DP_SHEET_TAB || D.MAIN_TAB_DEFAULT).trim();
+
+async function getStore() {
   if (isMock()) {
     const { mockBackend } = require('./_lib/dieuPhoi/mock');
     return createStore(mockBackend(), D.MAIN_TAB_DEFAULT);
   }
-  const id = process.env.DP_SHEET_ID;
-  if (!id) throw new Error('Chưa cấu hình DP_SHEET_ID (mã Google Sheet).');
-  return createStore(sheetsBackend(id.trim(), google.accessToken), (process.env.DP_SHEET_TAB || D.MAIN_TAB_DEFAULT).trim());
-}
-
-class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  const cfg = await ketNoi.load();
+  if (!cfg.sa) throw new HttpError(409, 'App chưa được kết nối với Google Sheet.', { chua_ket_noi: true });
+  return createStore(sheetsBackend(cfg.sheet_id, () => google.accessToken(cfg.sa)), MAIN_TAB());
 }
 
 async function readRaw(req) {
@@ -100,57 +106,83 @@ async function loadContext(store) {
 async function actConfig(req, res) {
   const missing = [];
   if (!isMock()) {
-    ['DP_ALLOWED_EMAIL', 'DP_GOOGLE_CLIENT_ID', 'DP_SESSION_SECRET', 'DP_SHEET_ID', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'ANTHROPIC_API_KEY']
+    ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'ANTHROPIC_API_KEY']
       .forEach((k) => { if (!process.env[k]) missing.push(k); });
   }
-  res.status(200).json({ googleClientId: process.env.DP_GOOGLE_CLIENT_ID || '', mock: isMock(), thieu_cau_hinh: missing });
+  res.status(200).json({ mock: isMock(), thieu_cau_hinh: missing });
 }
 
-async function loginWithCredential(credential) {
-  if (isMock()) {
-    if (credential !== 'mock') throw new HttpError(401, 'Sai mã thử.');
-    return session.allowedEmail();
-  }
-  const allowed = session.allowedEmail();
-  if (!allowed) throw new HttpError(500, 'Chưa cấu hình DP_ALLOWED_EMAIL.');
-  const clientId = process.env.DP_GOOGLE_CLIENT_ID;
-  if (!clientId) throw new HttpError(500, 'Chưa cấu hình DP_GOOGLE_CLIENT_ID.');
-  let email;
-  try { email = await google.verifyGoogleIdToken(credential, clientId); } catch (e) { throw new HttpError(401, e.message); }
-  if (email !== allowed) throw new HttpError(403, `Tài khoản ${email} không được phép dùng app này.`);
-  return email;
+const MOCK_EMAIL = 'thu@local';
+
+/** Xác minh tài khoản Supabase (email + mật khẩu đã đăng nhập ở trình duyệt). */
+async function verifySupabaseUser(accessToken) {
+  if (!accessToken || typeof accessToken !== 'string') throw new HttpError(401, 'Thiếu mã đăng nhập.');
+  const { getSupabaseAdmin } = require('./_lib/supabaseAdmin');
+  const db = getSupabaseAdmin();
+  const { data, error } = await db.auth.getUser(accessToken);
+  if (error || !data || !data.user) throw new HttpError(401, 'Đăng nhập không hợp lệ hoặc đã hết hạn, chị đăng nhập lại.');
+  const { data: staff } = await db.from('staff_accounts').select('email, role').eq('id', data.user.id).maybeSingle();
+  return { email: String((data.user.email || (staff && staff.email) || '')).trim().toLowerCase(), role: staff ? staff.role : '' };
 }
 
 async function actLogin(req, res) {
   requirePost(req);
   const body = await readJson(req);
-  const email = await loginWithCredential(body.credential);
-  res.status(200).json({ token: session.sign(email), email });
+  if (isMock()) {
+    if (body.credential !== 'mock') throw new HttpError(401, 'Sai mã thử.');
+    res.status(200).json({ token: session.sign(MOCK_EMAIL), email: MOCK_EMAIL });
+    return;
+  }
+  const user = await verifySupabaseUser(body.access_token);
+  const cfg = await ketNoi.load();
+  if (cfg.chu_app) {
+    if (user.email !== cfg.chu_app) throw new HttpError(403, `Tài khoản ${user.email} không được phép dùng app này.`);
+  } else if (user.role !== 'ceo') {
+    throw new HttpError(403, 'Chỉ tài khoản CEO được dùng app Điều phối.');
+  }
+  res.status(200).json({ token: session.sign(user.email), email: user.email, da_ket_noi: Boolean(cfg.sa) });
 }
 
-/** Đăng nhập kiểu "chuyển trang" (dự phòng cho iPhone khi cửa sổ bật lên bị chặn). */
-async function actLoginRedirect(req, res) {
-  requirePost(req);
-  const body = await readJson(req);
-  const cookieHeader = req.headers.cookie || '';
-  const cookieToken = (cookieHeader.match(/(?:^|;\s*)g_csrf_token=([^;]+)/) || [])[1];
-  const page = (inner) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Đăng nhập</title></head><body style="font-family:sans-serif;padding:24px">${inner}</body></html>`;
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    if (!cookieToken || cookieToken !== body.g_csrf_token) throw new HttpError(400, 'Phiên đăng nhập không hợp lệ, chị thử lại.');
-    const email = await loginWithCredential(body.credential);
-    const token = session.sign(email);
-    const js = `localStorage.setItem('dp_token',${JSON.stringify(token).replace(/</g, '\\u003c')});location.replace('/dieu-phoi/');`;
-    res.status(200).send(page(`Đăng nhập thành công, đang mở app…<script>${js}</script>`));
-  } catch (e) {
-    const msg = String(e.message || e).replace(/[<>&]/g, '');
-    res.status(e.status || 500).send(page(`<p>${msg}</p><p><a href="/dieu-phoi/">Quay lại</a></p>`));
+/** Xem / đổi kết nối Google Sheet (file khóa .json + link Sheet). */
+async function actKetNoi(req, res, email) {
+  if (isMock()) {
+    if (req.method === 'POST') throw new HttpError(400, 'Bản thử dùng dữ liệu giả, không cần kết nối.');
+    res.status(200).json({ da_ket_noi: true, mock: true, client_email: 'ban-thu@local', sheet_id: '', nguon: 'mock' });
+    return;
   }
+  const cfg = await ketNoi.load();
+  if (req.method !== 'POST') {
+    res.status(200).json({
+      da_ket_noi: Boolean(cfg.sa), client_email: cfg.sa ? cfg.sa.client_email : '', sheet_id: cfg.sheet_id,
+      nguon: cfg.nguon, chu_app: cfg.chu_app, cap_nhat: cfg.cap_nhat,
+    });
+    return;
+  }
+  if (cfg.nguon === 'vercel') throw new HttpError(400, 'File khóa đang đặt trong biến GOOGLE_SERVICE_ACCOUNT_JSON trên Vercel — sửa ở đó.');
+  const body = await readJson(req);
+  let sa = cfg.sa;
+  if (body.file_khoa) {
+    try { sa = ketNoi.parseServiceAccount(body.file_khoa); } catch (e) { throw new HttpError(400, e.message); }
+  }
+  if (!sa) throw new HttpError(400, 'Chị chọn file khóa .json trước.');
+  let sheetId = cfg.sheet_id;
+  if (body.sheet) {
+    sheetId = ketNoi.parseSheetId(body.sheet);
+    if (!sheetId) throw new HttpError(400, 'Link Google Sheet không đúng. Chị copy link trên thanh địa chỉ khi đang mở Sheet.');
+  }
+  // Thử kết nối trước khi lưu.
+  const backend = sheetsBackend(sheetId, () => google.accessToken(sa));
+  let titles;
+  try { titles = await backend.titles(); } catch (e) {
+    throw new HttpError(400, `Chưa đọc được Sheet: ${e.message} — kiểm tra Sheet đã chia sẻ (quyền Người chỉnh sửa) cho ${sa.client_email}.`);
+  }
+  if (!titles.includes(MAIN_TAB())) throw new HttpError(400, `Sheet này không có tab "${MAIN_TAB()}".`);
+  await ketNoi.save({ chu_app: cfg.chu_app || email, sheet_id: sheetId, sa, cap_nhat: nowVN().stamp });
+  res.status(200).json({ ok: true, client_email: sa.client_email, sheet_id: sheetId });
 }
 
 async function actLoad(req, res, email) {
-  const store = getStore();
+  const store = await getStore();
   const { settings, dictRows, tasks } = await loadContext(store);
   const today = todayVN();
   const sorted = R.sortTasks(tasks, today, settings);
@@ -184,7 +216,7 @@ async function actExtract(req, res) {
   if (text.length > MAX_TEXT) throw new HttpError(413, 'Nội dung quá dài, chị chia nhỏ ra giúp em.');
   const red = redact(text); // che dữ liệu nhạy cảm TRƯỚC khi gửi cho AI
 
-  const store = getStore();
+  const store = await getStore();
   const { settings, dictRows, tasks } = await loadContext(store);
   const today = todayVN();
   const ctx = {
@@ -253,7 +285,7 @@ async function actSave(req, res) {
   });
   discarded.forEach((d) => logs.push({ thoi_gian: stamp, loai: 'Bỏ nháp', truong: '', ai: String(d.viec || '').slice(0, 300), chi: '', trich: redact(String(d.trich_doan || '')).text }));
 
-  const store = getStore();
+  const store = await getStore();
   await store.ensureTabs();
   const codes = await store.appendTasks(toAdd.map((x) => x.t), stamp);
   codes.forEach((ma, i) => {
@@ -303,7 +335,7 @@ async function actUpdate(req, res) {
   EDITABLE.forEach((k) => { if (input[k] !== undefined) fields[k] = clean[k]; });
   if (input.han !== undefined && input.han) fields.tags = { han_de_xuat: false, can_xac_nhan_cv: false };
   if (!Object.keys(fields).length) throw new HttpError(400, 'Không có gì để cập nhật.');
-  const store = getStore();
+  const store = await getStore();
   const stamp = nowVN().stamp;
   const { before } = await store.updateTask({ ma: body.ma, row: Number(body.row) || 0, viec: body.viec }, fields, stamp);
   const logs = Object.keys(fields).filter((k) => k !== 'tags').map((k) => ({
@@ -317,7 +349,7 @@ async function actTop3(req, res) {
   requirePost(req);
   const body = await readJson(req);
   const codes = (Array.isArray(body.ma) ? body.ma : []).map((x) => String(x).trim()).filter((x) => /^[\w-]{1,20}$/.test(x)).slice(0, 3);
-  const store = getStore();
+  const store = await getStore();
   await store.ensureTabs();
   const value = codes.length ? `${fmtVN(todayVN())}|${codes.join(',')}` : '';
   await store.writeSettings({ top3_hom_nay: value });
@@ -343,7 +375,7 @@ async function actSettings(req, res) {
     if (/^khung_\d$/.test(k) && s && !/^\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}/.test(s)) throw new HttpError(400, `"${m.label}" cần dạng 07:00-09:30 | mô tả.`);
     values[k] = s;
   });
-  const store = getStore();
+  const store = await getStore();
   await store.ensureTabs();
   await store.writeSettings(values);
   await store.appendLog([{ thoi_gian: nowVN().stamp, loai: 'Đổi cài đặt', truong: Object.keys(values).join(', '), ai: '', chi: '', trich: '' }]);
@@ -361,22 +393,21 @@ async function actDict(req, res) {
     ghi_chu: nfc(String(r.ghi_chu || '')).trim().slice(0, 200),
   })).filter((r) => r.loai && r.ten);
   if (!rows.length) throw new HttpError(400, 'Từ điển trống — em không lưu để tránh mất dữ liệu.');
-  const store = getStore();
+  const store = await getStore();
   await store.ensureTabs();
   const n = await store.writeDict(rows);
   await store.appendLog([{ thoi_gian: nowVN().stamp, loai: 'Sửa từ điển', truong: `${n} dòng`, ai: '', chi: '', trich: '' }]);
   res.status(200).json({ ok: true, so_dong: n });
 }
 
-const PUBLIC = { 'cau-hinh': actConfig, 'dang-nhap': actLogin, 'dang-nhap-chuyen-trang': actLoginRedirect };
+const PUBLIC = { 'cau-hinh': actConfig, 'dang-nhap': actLogin };
 const PRIVATE = {
-  'tai-du-lieu': actLoad, tach: actExtract, luu: actSave, 'cap-nhat': actUpdate, top3: actTop3, 'cai-dat': actSettings, 'tu-dien': actDict,
+  'tai-du-lieu': actLoad, tach: actExtract, luu: actSave, 'cap-nhat': actUpdate, top3: actTop3, 'cai-dat': actSettings, 'tu-dien': actDict, 'ket-noi': actKetNoi,
 };
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (isMock()) {
-    process.env.DP_ALLOWED_EMAIL = process.env.DP_ALLOWED_EMAIL || 'thu@local';
     process.env.DP_SESSION_SECRET = process.env.DP_SESSION_SECRET || 'chi-dung-de-thu-tren-may-local-0123456789';
   }
   const action = String((req.query && req.query.action) || '');
@@ -384,12 +415,13 @@ module.exports = async (req, res) => {
     if (PUBLIC[action]) { await PUBLIC[action](req, res); return; }
     const fn = PRIVATE[action];
     if (!fn) throw new HttpError(404, 'Không có chức năng này.');
-    const email = session.fromRequest(req);
+    const owner = isMock() ? MOCK_EMAIL : (await ketNoi.load()).chu_app;
+    const email = session.fromRequest(req, owner || null);
     if (!email) throw new HttpError(401, 'Chưa đăng nhập hoặc phiên đã hết hạn.');
     await fn(req, res, email);
   } catch (e) {
     const status = e.status || 500;
     if (status >= 500) console.error('[dieu-phoi]', action, e);
-    if (!res.headersSent) res.status(status).json({ error: e.message || 'Lỗi không xác định.' });
+    if (!res.headersSent) res.status(status).json(Object.assign({ error: e.message || 'Lỗi không xác định.' }, e.extra || {}));
   }
 };
