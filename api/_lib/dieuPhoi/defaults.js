@@ -63,7 +63,6 @@ const SETTINGS = [
   { key: 'dau_thang_ngay', value: '5', label: '"Đầu tháng" nghĩa là ngày [GIẢ ĐỊNH]', type: 'number', mo_ta: 'Dùng khi chị nói "đầu tháng sau".' },
   { key: 'tu_dong_tach_viec', value: 'Có', label: 'Tự tách nhiều việc trong một lần nói [GIẢ ĐỊNH]', type: 'select', options: ['Có', 'Không'], mo_ta: '"Không" = mỗi lần nói/dán chỉ tạo 1 việc.' },
   { key: 'nguoi_mac_dinh', value: 'Chị', label: 'Người phụ trách khi chị tự làm', type: 'text', mo_ta: 'Ghi vào cột "Người phụ trách" khi việc không giao cho ai.' },
-  { key: 'gemini_model', value: 'gemini-flash-latest', label: 'Mô hình Gemini', type: 'text', mo_ta: 'Chỉ đổi khi app báo lỗi không tìm thấy mô hình. Xem tên mới tại ai.google.dev/gemini-api/docs/models.' },
   { key: 'nhac_cho_sau_gio', value: '48', label: 'Nhắc việc "đang chờ người khác" sau (giờ) — dùng ở Bản 2', type: 'number', mo_ta: '' },
   { key: 'gio_email_top3', value: '07:00', label: 'Giờ gửi email Top 3 [GIẢ ĐỊNH] — dùng ở Bản 2', type: 'text', mo_ta: '' },
   { key: 'top3_hom_nay', value: '', label: 'Top 3 chị tự chọn (app tự ghi)', type: 'hidden', mo_ta: 'Dạng "dd/mm/yyyy|CV01,CV02,CV03". Không cần sửa tay.' },

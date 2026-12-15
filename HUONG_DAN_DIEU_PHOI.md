@@ -4,7 +4,7 @@ App chạy chung trên Vercel với các app Khảo sát, Chấm công, Chia th�
 **`https://<tên-miền-vercel-của-chị>/dieu-phoi/`**
 
 Bản 1 gồm:
-- Nhập việc bằng giọng nói hoặc gõ/dán chữ
+- Nhập việc bằng giọng nói (micro bàn phím) hoặc gõ/dán chữ; Claude tách việc
 - Tách thành danh sách nháp để chị duyệt
 - Ghi vào Google Sheet
 - Danh sách việc, Top 3 hôm nay, nút Xong
@@ -74,14 +74,21 @@ Vẫn làm trong Google Cloud, dự án `dieu-phoi-ceo`.
 
 ---
 
-## PHẦN 4. Lấy khóa Gemini (AI nghe giọng nói và tách việc)
+## PHẦN 4. Khóa Claude (AI tách việc)
 
-1. Vào **https://aistudio.google.com**, đăng nhập bằng email của chị.
-2. Bấm **Get API key → Create API key**. Chọn dự án `dieu-phoi-ceo`, rồi chép khóa vừa tạo.
-3. **Bật thanh toán cho dự án (bắt buộc vì lý do bảo mật):**
-   - Trong AI Studio, bấm **Set up billing** và gắn thẻ thanh toán.
-   - Với gói miễn phí, Google được phép dùng nội dung gửi lên để cải thiện sản phẩm. Nội dung công việc của phòng khám không nên đi theo đường đó.
-   - Mỗi lần tách việc tốn rất ít. Chị xem bảng giá trên trang Google và có thể đặt giới hạn chi tiêu hằng tháng trong phần Billing.
+App dùng **Claude** (model `claude-opus-5-5`) và **dùng chung khóa** với module Nhập hóa đơn HIS.
+
+- Nếu module Nhập hóa đơn đang chạy được thì trong Vercel đã có biến `ANTHROPIC_API_KEY` (và có thể có `ANTHROPIC_WORKSPACE_ID`). **Chị không cần làm gì thêm.**
+- Nếu chưa có khóa:
+  1. Vào **https://platform.claude.com**, đăng nhập.
+  2. Vào **API Keys → Create Key**, chép khóa.
+  3. Vào **Billing**, nạp tiền và đặt giới hạn chi tiêu hằng tháng.
+  4. Nhập khóa vào Vercel ở Phần 5.
+
+**Về giọng nói:** Claude không nhận file ghi âm. Chị đọc bằng **micro có sẵn trên bàn phím**, rồi Claude tách việc từ chữ:
+- **iPhone:** chạm vào ô nhập, bấm biểu tượng 🎙 ở góc dưới bàn phím. Kiểm tra bàn phím Tiếng Việt đã bật trong Cài đặt → Cài đặt chung → Bàn phím.
+- **Windows:** bấm vào ô nhập, nhấn **phím Windows + H**. Lần đầu chọn ngôn ngữ Tiếng Việt.
+- Tên riêng nghe sai (ví dụ "bê hát i tê"), Claude đối chiếu với **Từ điển riêng** để hiểu đúng. Tên dễ nhầm vẫn bắt chị chọn.
 
 ---
 
@@ -99,11 +106,10 @@ Vẫn làm trong Google Cloud, dự án `dieu-phoi-ceo`.
 | `DP_SESSION_SECRET` | Một chuỗi ngẫu nhiên **dài ít nhất 32 ký tự**. Ví dụ: dùng tính năng "tạo mật khẩu mạnh" của trình duyệt, chép 2 lần nối lại. Không cần nhớ chuỗi này. |
 | `DP_SHEET_ID` | Mã Sheet **bản sao** ở Phần 1 |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Mở file `.json` ở Phần 2 bằng Notepad, **chép toàn bộ nội dung** (từ dấu `{` đến dấu `}`) rồi dán vào |
-| `GEMINI_API_KEY` | Khóa Gemini ở Phần 4 |
+| `ANTHROPIC_API_KEY` | Khóa Claude (Phần 4) — **bỏ qua nếu đã có sẵn** cho module Nhập hóa đơn |
 
-Hai biến không bắt buộc:
+Biến không bắt buộc:
 - `DP_SHEET_TAB`: chỉ cần nếu tab không tên đúng là "Bảng điều phối CEO".
-- `GEMINI_MODEL`: chỉ cần nếu muốn ép dùng một mô hình Gemini cụ thể.
 
 3. Đưa code mới lên Vercel:
    - Gộp (merge) nhánh code của app này vào nhánh chính trên GitHub. Vercel sẽ tự build lại.
@@ -131,7 +137,7 @@ Tab "Bảng điều phối CEO" giữ nguyên thứ tự cột A–M, app chỉ 
 
 ## PHẦN 6. Chạy câu thử, rồi chuyển sang Sheet thật
 
-1. Vào **Nhập việc**, nói hoặc gõ câu sau:
+1. Vào **Nhập việc**, đọc (micro bàn phím) hoặc gõ câu sau:
    > Mai nhắc Hoàng đối chiếu công nợ Metalab, hỏi lại chị Thanh danh sách hồ sơ sai quý 3, với gọi Hùng chốt lịch.
 2. Kết quả đúng phải là:
    - **3 việc**.
@@ -159,10 +165,11 @@ Tab "Bảng điều phối CEO" giữ nguyên thứ tự cột A–M, app chỉ 
 | "Không có quyền với Google Sheet" | Chưa chia sẻ Sheet cho email tài khoản dịch vụ (Phần 2, bước 7) |
 | "Không thấy tab …" | Tên tab khác "Bảng điều phối CEO". Đặt biến `DP_SHEET_TAB` đúng tên tab |
 | "không có tiêu đề đúng ở dòng 3" | Kiểm tra ô A3 là "Mã", E3 là "Việc cần làm tiếp theo" |
-| "Không tìm thấy mô hình Gemini" | Vào Cài đặt, sửa "Mô hình Gemini" theo tên mới trên ai.google.dev/gemini-api/docs/models |
+| "Khóa Claude API … không đúng" / "hết tiền" | Kiểm tra `ANTHROPIC_API_KEY` trong Vercel, hoặc nạp tiền tại platform.claude.com → Billing |
+| "Khóa Claude cần mã workspace" | Thêm biến `ANTHROPIC_WORKSPACE_ID` (giống module Nhập hóa đơn) |
 | "Tài khoản … không được phép" | Kiểm tra `DP_ALLOWED_EMAIL` |
 | AI lỗi khi gõ chữ | App tự tách bằng quy tắc đơn giản và báo màu vàng. Chị kiểm tra kỹ hơn trước khi lưu |
-| Ghi âm lỗi | Gõ/dán chữ vào ô bên dưới, luôn dùng được |
+| Không thấy micro trên bàn phím iPhone | Cài đặt → Cài đặt chung → Bàn phím → bật "Bật Đọc chính tả" |
 
 ## Dành cho người kỹ thuật
 - Mã nguồn:
