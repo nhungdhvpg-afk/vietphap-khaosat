@@ -31,7 +31,7 @@ console.log('[generate-config] Da ghi', outPath);
 // hoặc mốc giờ nếu chạy ở máy local) vào mọi thẻ
 // <script src="app.js"|"config.js"|"../config.js"|"reconcile.js">.
 const buildId = process.env.VERCEL_GIT_COMMIT_SHA ? process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 8) : String(Date.now());
-const htmlFiles = ['index.html', 'ctt/index.html', 'cham-cong/index.html', 'nhap-hoa-don/index.html', 'dieu-phoi/index.html'];
+const htmlFiles = ['index.html', 'ctt/index.html', 'cham-cong/index.html', 'nhap-hoa-don/index.html'];
 for (const rel of htmlFiles) {
   const htmlPath = path.join(__dirname, '..', 'public', rel);
   if (!fs.existsSync(htmlPath)) continue;
