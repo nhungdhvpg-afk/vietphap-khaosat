@@ -3,6 +3,10 @@
 // (lưu ở tab App_CaiDat của Google Sheet), không viết cứng ở đây.
 
 const MAIN_TAB_DEFAULT = 'Bảng điều phối CEO';
+// Mã Google Sheet mặc định = BẢN SAO để thử ("BẢN THỬ – Việc từ Zalo – Bản tin sáng").
+// Mã này không phải mật khẩu: chỉ tài khoản được chị chia sẻ mới mở được Sheet.
+// Đổi sang Sheet thật: dán link mới ở Cài đặt > Kết nối Google Sheet.
+const SHEET_ID_MAC_DINH = '1wy9Z9_LdQI3deL5mLa8p31MxlFHnwko_DldE-UUUbKE';
 const HEADER_ROW = 3; // tiêu đề ở dòng 3
 const FIRST_DATA_ROW = 4; // dữ liệu từ dòng 4
 
@@ -151,7 +155,7 @@ function defaultSettings() {
 }
 
 module.exports = {
-  MAIN_TAB_DEFAULT, HEADER_ROW, FIRST_DATA_ROW, TAB_SETTINGS, TAB_DICT, TAB_LOG,
+  SHEET_ID_MAC_DINH, MAIN_TAB_DEFAULT, HEADER_ROW, FIRST_DATA_ROW, TAB_SETTINGS, TAB_DICT, TAB_LOG,
   COLUMNS, TRU_COT, TRANG_THAI, UU_TIEN, LOAI_DOI_TUONG, TAGS, SETTINGS, DICT_TYPES,
   defaultDictRows, defaultSettings,
 };

@@ -1,14 +1,10 @@
-// Phiên đăng nhập của app: sau khi Google xác minh đúng email của chị,
+// Phiên đăng nhập của app: sau khi Supabase xác minh đúng tài khoản CEO của chị,
 // máy chủ cấp một "vé" có chữ ký (HMAC), hạn 60 ngày, lưu ở máy của chị.
 const crypto = require('crypto');
 
 const DAYS = 60;
 
-function secret() {
-  const s = process.env.DP_SESSION_SECRET;
-  if (!s || s.length < 32) throw new Error('Chưa cấu hình DP_SESSION_SECRET (chuỗi ngẫu nhiên tối thiểu 32 ký tự).');
-  return s;
-}
+function secret() { return require('./ketNoi').sessionSecret(); }
 
 function b64url(s) { return Buffer.from(s).toString('base64url'); }
 
@@ -18,7 +14,8 @@ function sign(email) {
   return `${payload}.${mac}`;
 }
 
-function verify(token) {
+/** Kiểm tra vé; owner = email chủ app hiện hành (vé của email khác bị từ chối). */
+function verify(token, owner) {
   if (!token || typeof token !== 'string' || !token.includes('.')) return null;
   const [payload, mac] = token.split('.');
   const expect = crypto.createHmac('sha256', secret()).update(payload).digest('base64url');
@@ -28,17 +25,13 @@ function verify(token) {
   let data;
   try { data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch (e) { return null; }
   if (!data || !data.e || Date.now() > data.x) return null;
-  if (data.e !== allowedEmail()) return null; // đổi email cho phép => vé cũ mất hiệu lực
+  if (owner && data.e !== owner) return null; // đổi chủ app => vé cũ mất hiệu lực
   return data.e;
 }
 
-function allowedEmail() {
-  return String(process.env.DP_ALLOWED_EMAIL || '').trim().toLowerCase();
-}
-
-function fromRequest(req) {
+function fromRequest(req, owner) {
   const h = req.headers.authorization || '';
-  return verify(h.replace(/^Bearer\s+/i, '').trim());
+  return verify(h.replace(/^Bearer\s+/i, '').trim(), owner);
 }
 
-module.exports = { sign, verify, fromRequest, allowedEmail };
+module.exports = { sign, verify, fromRequest };

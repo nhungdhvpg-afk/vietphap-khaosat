@@ -48,7 +48,7 @@
       .then(function (r) {
         return r.json().catch(function () { return { error: 'Máy chủ trả lời không đọc được (mã ' + r.status + ').' }; }).then(function (j) {
           if (r.status === 401 && action !== 'dang-nhap') { logout(true); throw new Error(j.error || 'Phiên đăng nhập đã hết hạn.'); }
-          if (!r.ok) throw new Error(j.error || ('Lỗi ' + r.status));
+          if (!r.ok) { var err = new Error(j.error || ('Lỗi ' + r.status)); err.data = j; throw err; }
           return j;
         });
       });
@@ -63,55 +63,95 @@
     renderLogin();
   }
 
+  // Đăng nhập bằng tài khoản Supabase sẵn có (cùng email + mật khẩu trang Nhập hóa đơn).
+  var supa = null;
+  function getSupa() {
+    if (supa) return supa;
+    var c = window.APP_CONFIG || {};
+    if (!window.supabase || !c.SUPABASE_URL || /DIEN-/.test(c.SUPABASE_URL)) return null;
+    supa = window.supabase.createClient(c.SUPABASE_URL, c.SUPABASE_ANON_KEY);
+    return supa;
+  }
+
   function renderLogin(errMsg) {
     $('#app').innerHTML =
       '<div class="login"><img src="/dieu-phoi/icon-192.png" alt=""><h2>Điều phối CEO</h2>' +
-      '<p class="muted">Phòng khám Đa khoa Việt Pháp — chỉ tài khoản Google của chị được vào.</p>' +
-      '<div id="loginMsg"></div><div id="gbtn" style="display:flex;justify-content:center;margin:16px 0"></div>' +
-      '<div id="gbtn2" style="display:flex;justify-content:center"></div>' +
-      '<p class="muted" style="margin-top:14px"><a href="#" id="altLogin">Nút trên không chạy (iPhone)? Bấm vào đây để đăng nhập kiểu chuyển trang</a></p></div>';
+      '<p class="muted">Đăng nhập bằng email + mật khẩu chị đang dùng cho trang Nhập hóa đơn.</p>' +
+      '<div id="loginMsg"></div>' +
+      '<div id="loginForm" style="text-align:left"><label class="f">Email</label><input id="lgEmail" type="email" autocomplete="username" inputmode="email">' +
+      '<label class="f">Mật khẩu</label><input id="lgPass" type="password" autocomplete="current-password">' +
+      '<button class="btn btn-p btn-block" id="lgBtn" style="margin-top:14px">Đăng nhập</button></div></div>';
     if (errMsg) $('#loginMsg').innerHTML = '<div class="banner err">' + esc(errMsg) + '</div>';
     api('cau-hinh').then(function (cfg) {
       if (cfg.thieu_cau_hinh && cfg.thieu_cau_hinh.length) {
         $('#loginMsg').innerHTML += '<div class="banner warn">Máy chủ còn thiếu cấu hình: <b>' + esc(cfg.thieu_cau_hinh.join(', ')) + '</b>. Xem file HUONG_DAN_DIEU_PHOI.md.</div>';
       }
       if (cfg.mock) {
-        $('#gbtn').innerHTML = '<button class="btn btn-p" id="mockLogin">Vào bản thử (dữ liệu giả)</button>';
-        $('#mockLogin').onclick = function () { doLogin('mock'); };
-        $('#altLogin').parentNode.remove();
-        return;
+        $('#loginForm').innerHTML = '<button class="btn btn-p btn-block" id="mockLogin">Vào bản thử (dữ liệu giả)</button>';
+        $('#mockLogin').onclick = function () { sendLogin({ credential: 'mock' }); };
       }
-      if (!cfg.googleClientId) return;
-      loadGis(function () {
-        google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: function (r) { doLogin(r.credential); }, auto_select: true, ux_mode: 'popup' });
-        google.accounts.id.renderButton($('#gbtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'vi' });
-        $('#altLogin').onclick = function (e) {
-          e.preventDefault();
-          google.accounts.id.initialize({ client_id: cfg.googleClientId, ux_mode: 'redirect', login_uri: location.origin + API + '?action=dang-nhap-chuyen-trang' });
-          $('#gbtn').innerHTML = '';
-          google.accounts.id.renderButton($('#gbtn2'), { theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'vi' });
-          $('#altLogin').parentNode.innerHTML = 'Bấm nút "Tiếp tục với Google" ở trên.';
-        };
-      });
     }).catch(function (e) { $('#loginMsg').innerHTML = '<div class="banner err">' + esc(e.message) + '</div>'; });
+    var btn = $('#lgBtn');
+    if (!btn) return;
+    $('#lgPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') btn.click(); });
+    btn.onclick = function () {
+      var email = $('#lgEmail').value.trim(), pass = $('#lgPass').value;
+      if (!email || !pass) { $('#loginMsg').innerHTML = '<div class="banner err">Chị nhập email và mật khẩu.</div>'; return; }
+      var c = getSupa();
+      if (!c) { $('#loginMsg').innerHTML = '<div class="banner err">Chưa tải được bộ đăng nhập. Kiểm tra mạng rồi tải lại trang.</div>'; return; }
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Đang đăng nhập…';
+      c.auth.signInWithPassword({ email: email, password: pass }).then(function (r) {
+        if (r.error || !r.data || !r.data.session) throw new Error('Sai email hoặc mật khẩu.');
+        return sendLogin({ access_token: r.data.session.access_token });
+      }).catch(function (e) { renderLogin(e.message); });
+    };
   }
 
-  function loadGis(cb) {
-    if (window.google && google.accounts) { cb(); return; }
-    var s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client';
-    s.async = true;
-    s.onload = cb;
-    s.onerror = function () { $('#loginMsg').innerHTML = '<div class="banner err">Không tải được nút đăng nhập Google. Kiểm tra mạng.</div>'; };
-    document.head.appendChild(s);
-  }
-
-  function doLogin(credential) {
-    api('dang-nhap', { body: { credential: credential } }).then(function (j) {
+  function sendLogin(body) {
+    return api('dang-nhap', { body: body }).then(function (j) {
       S.token = j.token;
       localStorage.setItem('dp_token', j.token);
       boot();
     }).catch(function (e) { renderLogin(e.message); });
+  }
+
+  // ------------------------------------------------------------ kết nối Google Sheet (làm 1 lần)
+  function renderKetNoi(info, errMsg) {
+    info = info || {};
+    $('#app').innerHTML =
+      '<div class="wrap" style="max-width:560px"><h2>Kết nối Google Sheet</h2>' +
+      (info.da_ket_noi ? '<div class="card"><div>Đang dùng tài khoản: <b>' + esc(info.client_email) + '</b></div><div class="meta">Mã Sheet: ' + esc(info.sheet_id) + (info.cap_nhat ? ' · cập nhật ' + esc(info.cap_nhat) : '') + '</div></div>'
+        : '<p class="muted">Làm 1 lần duy nhất. Chị dùng <b>máy tính</b> (nơi đã tải file khóa về).</p>') +
+      '<div id="knMsg">' + (errMsg ? '<div class="banner err">' + esc(errMsg) + '</div>' : '') + '</div>' +
+      '<div class="card"><b>Bước 1.</b> Bấm nút dưới, chọn file <b>.json</b> đã tải từ Google Cloud (thường nằm trong thư mục <b>Downloads / Tải xuống</b>, tên bắt đầu bằng <i>tactical-grid…</i>).' +
+      '<input type="file" id="knFile" accept=".json,application/json" style="margin-top:10px;width:100%">' +
+      '<details style="margin-top:12px"><summary class="muted">Đổi sang Google Sheet khác (không bắt buộc)</summary>' +
+      '<label class="f">Link Google Sheet</label><input id="knSheet" placeholder="Dán link Sheet — để trống = giữ Sheet hiện tại"><div class="meta">Sheet phải được chia sẻ quyền Người chỉnh sửa cho email tài khoản dịch vụ. Hiện tại: ' + esc(info.sheet_id || '') + '</div></details>' +
+      '<p style="margin-top:12px"><b>Bước 2.</b> Bấm Kết nối. App thử đọc Sheet rồi mới lưu.</p>' +
+      '<button class="btn btn-p btn-block" id="knBtn">Kết nối</button></div>' +
+      '<p class="muted">File khóa được mã hóa và cất trong kho riêng tư của máy chủ, không hiện lại trên màn hình. Lưu xong chị có thể xóa file trong Downloads.</p>' +
+      '<div class="row">' + (info.da_ket_noi && S.data ? '<button class="btn" id="knBack">← Quay lại app</button>' : '') + '<button class="btn" id="knOut">Đăng xuất</button></div></div>';
+    if ($('#knBack')) $('#knBack').onclick = function () { render(); };
+    $('#knOut').onclick = function () { logout(); };
+    $('#knBtn').onclick = function () {
+      var f = $('#knFile').files[0], sheet = $('#knSheet').value.trim();
+      if (!f && !sheet) { $('#knMsg').innerHTML = '<div class="banner err">Chị chọn file .json trước.</div>'; return; }
+      var btn = $('#knBtn');
+      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Đang thử kết nối…';
+      var readFile = f ? new Promise(function (ok, fail) {
+        if (f.size > 20000) { fail(new Error('File quá lớn — không phải file khóa .json.')); return; }
+        var r = new FileReader(); r.onload = function () { ok(String(r.result)); }; r.onerror = function () { fail(new Error('Không đọc được file.')); }; r.readAsText(f);
+      }) : Promise.resolve('');
+      readFile.then(function (text) {
+        var body = {}; if (text) body.file_khoa = text; if (sheet) body.sheet = sheet;
+        return api('ket-noi', { body: body });
+      }).then(function () { toast('Đã kết nối Google Sheet'); boot(); })
+        .catch(function (e) { renderKetNoi(info, e.message); });
+    };
+  }
+
+  function openKetNoi() {
+    api('ket-noi').then(function (info) { renderKetNoi(info); }).catch(function (e) { toast(e.message, 4000); });
   }
 
   // ------------------------------------------------------------ dữ liệu
@@ -124,6 +164,7 @@
     $('#app').innerHTML = '<div class="login"><span class="spin"></span> Đang tải việc từ Google Sheet…</div>';
     load().then(render).catch(function (e) {
       if (!S.token) return;
+      if (e.data && e.data.chua_ket_noi) { api('ket-noi').then(function (info) { renderKetNoi(info); }).catch(function () { renderKetNoi({}); }); return; }
       $('#app').innerHTML = '<div class="wrap"><div class="banner err">' + esc(e.message) + '</div><button class="btn" id="retry">Thử lại</button> <button class="btn" id="out">Đăng xuất</button></div>';
       $('#retry').onclick = boot;
       $('#out').onclick = function () { logout(); };
@@ -596,7 +637,7 @@
     h += '<div class="row" style="margin-top:8px"><button class="btn btn-sm" id="addDict">+ Thêm dòng</button><div style="flex:1"></div><button class="btn btn-p" id="saveDict">Lưu từ điển</button></div></div>';
 
     h += '<h2>Tài khoản</h2><div class="card"><div>Đăng nhập: <b>' + esc(d.email) + '</b></div><div class="meta">Tab dữ liệu: ' + esc(d.sheet_tab) + '</div>' +
-      '<div class="row" style="margin-top:8px"><button class="btn" id="logoutBtn">Đăng xuất</button></div></div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn" id="ketNoiBtn">Kết nối Google Sheet</button><button class="btn" id="logoutBtn">Đăng xuất</button></div></div>' +
       '<p class="muted center">App không tự gửi tin nhắn, không tự thanh toán, không xóa dòng trên Sheet.</p>';
     box.innerHTML = h;
 
@@ -621,6 +662,7 @@
         .catch(function (e) { toast(e.message, 5000); render(); });
     };
     $('#logoutBtn').onclick = function () { logout(); };
+    $('#ketNoiBtn').onclick = openKetNoi;
   }
 
   // ------------------------------------------------------------ khởi động
