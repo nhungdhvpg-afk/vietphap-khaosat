@@ -136,6 +136,13 @@
           </div>
         </div>
         <p class="muted" style="margin-top:2px;">Số suất "sau mốc muộn" không đủ giờ làm trọn 4 bước — hệ thống tự chọn phác đồ RÚT GỌN (tối thiểu 2 bước, ưu tiên tổ hợp nhiều tiền nhất vẫn kịp giờ) cho đúng số suất này; phần còn lại trong ô "số suất dành riêng" ở trên vẫn xếp đủ 4 bước, muộn nhất có thể.</p>
+        <div class="row">
+          <div style="max-width:260px;">
+            <label>Mục tiêu tổng số người cần chia hôm nay (để trống/0 = không đặt)</label>
+            <input type="number" id="input-target-headcount" min="0" value="0">
+          </div>
+        </div>
+        <p class="muted" style="margin-top:2px;">Nếu đặt mục tiêu: khi không đủ giờ cho TẤT CẢ mọi người làm đủ 4 bước, hệ thống tự RÚT GỌN (3 hoặc 2 bước, ưu tiên tổ hợp nhiều tiền nhất vẫn kịp giờ) bớt cho những người có STT LỚN NHẤT (vào sau cùng) trước, để đạt đúng/gần đúng số người mục tiêu thay vì để một số người hoàn toàn không được xếp.</p>
         <label style="margin-top:14px;">Dán nhanh (mỗi dòng: STT rồi đến Họ tên, cách nhau bằng dấu Tab, phẩy hoặc khoảng trắng)</label>
         <textarea id="paste-area" rows="4" placeholder="1  Nguyễn Văn A&#10;2  Trần Thị B&#10;3, Lê Văn C"></textarea>
         <div style="margin-top:8px;">

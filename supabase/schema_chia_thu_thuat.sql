@@ -128,6 +128,10 @@ create table if not exists ctt_reserved_slots (
   -- nên nhóm này tự động dùng phác đồ rút gọn nhiều tiền nhất khi cần.
   min_after_checkpoint_morning   int not null default 0,
   min_after_checkpoint_afternoon int not null default 0,
+  -- Mục tiêu TỔNG số người cần chia được trong ngày (0 = không đặt mục
+  -- tiêu) — khi đặt, nguyên tắc "không đủ 4 thủ thuật thì chia 3 hoặc 2
+  -- cũng được" sẽ áp dụng cho đúng số người còn thiếu để đạt mục tiêu này.
+  target_headcount int not null default 0,
   updated_at      timestamptz not null default now()
 );
 

@@ -74,12 +74,17 @@ module.exports = async (req, res) => {
     let reservedAfternoon = 0;
     let minCheckpointMorning = 0;
     let minCheckpointAfternoon = 0;
+    // Mục tiêu TỔNG số người cần chia được trong ngày (0 = không đặt) — khi
+    // đặt, nguyên tắc "không đủ 4 thủ thuật thì chia 3 hoặc 2 cũng được" áp
+    // dụng cho đúng số người còn thiếu để đạt mục tiêu này (xem cttScheduler.js).
+    let targetHeadcount = 0;
     if (req.body && req.body.reservedSlots && typeof req.body.reservedSlots === 'object') {
       reservedMorning = Math.max(0, Math.floor(Number(req.body.reservedSlots.morning) || 0));
       reservedAfternoon = Math.max(0, Math.floor(Number(req.body.reservedSlots.afternoon) || 0));
       const minAfterCheckpoint = req.body.minAfterCheckpoint || {};
       minCheckpointMorning = Math.max(0, Math.floor(Number(minAfterCheckpoint.morning) || 0));
       minCheckpointAfternoon = Math.max(0, Math.floor(Number(minAfterCheckpoint.afternoon) || 0));
+      targetHeadcount = Math.max(0, Math.floor(Number(req.body.targetHeadcount) || 0));
       const { error: reserveErr } = await db
         .from('ctt_reserved_slots')
         .upsert({
@@ -88,13 +93,14 @@ module.exports = async (req, res) => {
           afternoon_slots: reservedAfternoon,
           min_after_checkpoint_morning: minCheckpointMorning,
           min_after_checkpoint_afternoon: minCheckpointAfternoon,
+          target_headcount: targetHeadcount,
           updated_at: new Date().toISOString(),
         });
       if (reserveErr) throw reserveErr;
     } else {
       const { data: reserveRow } = await db
         .from('ctt_reserved_slots')
-        .select('morning_slots, afternoon_slots, min_after_checkpoint_morning, min_after_checkpoint_afternoon')
+        .select('morning_slots, afternoon_slots, min_after_checkpoint_morning, min_after_checkpoint_afternoon, target_headcount')
         .eq('date', date)
         .maybeSingle();
       if (reserveRow) {
@@ -102,9 +108,11 @@ module.exports = async (req, res) => {
         reservedAfternoon = reserveRow.afternoon_slots;
         minCheckpointMorning = reserveRow.min_after_checkpoint_morning || 0;
         minCheckpointAfternoon = reserveRow.min_after_checkpoint_afternoon || 0;
+        targetHeadcount = reserveRow.target_headcount || 0;
       }
     }
     schedulerConfig.reservedSlotsByShift = [reservedMorning, reservedAfternoon];
+    schedulerConfig.targetHeadcount = targetHeadcount;
 
     // Biến số suất muốn để dành thành các bệnh nhân "giữ chỗ" (BNM) CỤ THỂ,
     // cộng dồn thẳng vào danh sách chia thủ thuật — để chỗ để dành hiện RÕ

@@ -191,6 +191,10 @@ function generateSchedule(config, patients) {
     // nối tiếp ngay sau lượt chia thật, không được để nhịp khám reset về 0
     // rồi tính sai). Mặc định 0 cho mỗi buổi (hành vi cũ, không đổi).
     initialExamCounters = null,
+    // Mục tiêu số bệnh nhân cần chia được trong ngày (0/null = không đặt mục
+    // tiêu, giữ nguyên hành vi cũ) — xem "RÚT GỌN bù thêm cho đủ mục tiêu"
+    // phía dưới, ngay sau vòng lặp chính.
+    targetHeadcount = 0,
   } = config;
 
   // Số suất muốn "để dành" (reservedSlotsByShift) KHÔNG còn được hiện thực
@@ -1065,6 +1069,45 @@ function generateSchedule(config, patients) {
     }
   }
 
+  // ---- RÚT GỌN bù thêm cho đủ MỤC TIÊU số người cần chia (nếu có cài) ----
+  // Nguyên tắc CEO: "không đủ 4 thủ thuật thì chia 3 hoặc 2 cũng được" — chỉ
+  // áp dụng cho ĐÚNG PHẦN CÒN THIẾU để đạt `targetHeadcount` (không ép rút
+  // gọn ai ngoài mức cần thiết — ai đã xếp đủ 4 bước ở vòng trên vẫn giữ
+  // nguyên 4 bước). Trong số những người bị thiếu bước (warnings), ưu tiên
+  // rút gọn người có STT LỚN (vào sau) trước — tái dùng ĐÚNG cơ chế "phác đồ
+  // rút gọn nhiều tiền nhất có thể, tối thiểu 2 bước" đã có sẵn
+  // (attemptBestRevenueComboInShift, vốn đang dùng cho suất ép sau mốc muộn/
+  // thêm muộn), chỉ khác là áp dụng rộng ra cho MỌI bệnh nhân thiếu bước khi
+  // cần đạt đủ số lượng mục tiêu, không giới hạn riêng 2 nhóm đó nữa.
+  if (targetHeadcount > 0 && warnings.length > 0) {
+    let stillNeeded = targetHeadcount - (patients.length - warnings.length);
+    if (stillNeeded > 0) {
+      const failedPatientIds = new Set(warnings.map((w) => w.patientId));
+      const candidates = patients
+        .filter((p) => !p.isPlaceholder && failedPatientIds.has(p.id))
+        .sort((a, b) => b.stt - a.stt); // STT lớn (vào sau) trước
+      for (const patient of candidates) {
+        if (stillNeeded <= 0) break;
+        let recovered = false;
+        for (const shiftWindow of candidateShiftsFor(patient)) {
+          const snap = snapshotState();
+          const reduced = attemptBestRevenueComboInShift(patient.id, shiftWindow, examFloorFor(patient, shiftWindow));
+          if (reduced.ok) {
+            bumpCounterFor(patient, shiftWindow);
+            recovered = true;
+            break;
+          }
+          restoreState(snap);
+        }
+        if (recovered) {
+          const idx = warnings.findIndex((w) => w.patientId === patient.id);
+          if (idx >= 0) warnings.splice(idx, 1);
+          stillNeeded--;
+        }
+      }
+    }
+  }
+
   // ---- Tổng hợp số liệu ----
   const totalPatients = patients.length;
   const completedPatients = totalPatients - warnings.length;
@@ -1157,6 +1200,7 @@ function generateSchedule(config, patients) {
       totalPatients,
       completedPatients,
       incompletePatients: warnings.length,
+      targetHeadcount: targetHeadcount || 0,
       comboCount,
       procedureCount,
       // [{ start, end, reservedSlots, examCounter }] — song song với
