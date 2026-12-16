@@ -132,16 +132,22 @@ function minutesToHHMM(mins) {
 /**
  * Chạy thuật toán chia thủ thuật.
  * @param {object} config - { shifts, transferBufferMinutes, procedures, staff, machines,
- *   comboLabels, optimizationMode }. optimizationMode:
- *   - 'max_xong' (mặc định): tận dụng Xông hơi/Điện châm mỗi khi vẫn còn máy
- *     VÀ không làm hỏng khả năng hoàn tất các bước khác của bệnh nhân đó —
- *     phù hợp khi số bệnh nhân/ngày còn trong khả năng đáp ứng, muốn khai
- *     thác tối đa 2 máy Xông hiện có.
- *   - 'max_patients': bỏ thiên hướng ưu tiên máy, luôn chọn phương án nào
- *     xong sớm hơn cho từng bệnh nhân (Xông/Cứu ngải, Điện/Hào châm đều như
- *     nhau) — phù hợp khi lượng bệnh nhân vượt khả năng đáp ứng của 2 máy
- *     Xông, cần tối đa số người được phục vụ trong ngày hơn là tối đa số
- *     lượt Xông.
+ *   comboLabels, optimizationMode, step2Priority, step4Priority }. optimizationMode:
+ *   - 'max_xong' (mặc định): ưu tiên thủ thuật theo `step2Priority`/
+ *     `step4Priority` (xem bên dưới) mỗi khi phương án ưu tiên vẫn còn xếp
+ *     được — phù hợp khi số bệnh nhân/ngày còn trong khả năng đáp ứng.
+ *   - 'max_patients': bỏ hẳn thiên hướng ưu tiên thủ thuật, luôn chọn
+ *     phương án nào xong SỚM HƠN cho từng bệnh nhân (bỏ qua
+ *     step2Priority/step4Priority) — phù hợp khi lượng bệnh nhân vượt khả
+ *     năng đáp ứng, cần tối đa số người được phục vụ trong ngày.
+ *   `step2Priority` ('DC' | 'HC', mặc định 'DC') và `step4Priority` ('XH' |
+ *   'CN', mặc định 'CN') — chỉ có tác dụng khi optimizationMode='max_xong':
+ *   với "khe co dãn" ở bước 2 (Điện/Hào châm) hoặc bước 4 (Xông
+ *   hơi/Cứu ngải), thuật toán ưu tiên đúng thủ thuật này mỗi khi vẫn còn
+ *   xếp được, chỉ chuyển sang phương án kia khi phương án ưu tiên hết chỗ.
+ *   Xông hơi vẫn luôn bị ràng buộc CỨNG chỉ được ghép cùng Điện châm (đúng
+ *   3 combo chính thức — không có "Hào châm + Xông hơi"), bất kể
+ *   step4Priority là gì.
  * @param {Array}  patients - [{ id, stt, name }], đã sắp theo stt tăng dần hoặc sẽ được sắp lại.
  * @returns {object} { scheduleEntries, warnings, summary }
  */
@@ -154,6 +160,10 @@ function generateSchedule(config, patients) {
     machines,
     comboLabels = {},
     optimizationMode = 'max_xong',
+    // Thủ thuật ưu tiên ở từng "khe co dãn" khi optimizationMode='max_xong'
+    // — xem giải thích đầy đủ ở doc comment phía trên hàm này.
+    step2Priority = 'DC',
+    step4Priority = 'CN',
     // Số "suất" muốn để dành cho bệnh nhân mới nhập viện thêm sau, tính theo
     // từng buổi (mảng song song với `shifts`, VD [3, 2] = dành 3 suất sáng,
     // 2 suất chiều) — ước lượng 1 suất ~ EXAM_PACING_MINUTES phút (đúng bằng
@@ -535,21 +545,27 @@ function generateSchedule(config, patients) {
   }
 
   /** Với 1 lượt "khe co dãn" (VD Điện châm/Hào châm, hoặc Xông hơi/Cứu ngải):
+   * `primaryPlan`/`fallbackPlan` ở đây là phương án ƯU TIÊN/DỰ PHÒNG theo
+   * đúng `step2Priority`/`step4Priority` đã cấu hình (xem nơi gọi) — KHÔNG
+   * còn hardcode "chính luôn là Điện châm/Xông hơi" như trước, để Cài đặt
+   * có thể đổi chiều ưu tiên (VD ưu tiên Cứu ngải thay vì Xông hơi).
    *
-   * - Chế độ 'max_xong' (mặc định): ưu tiên phương án "chính" (dùng máy —
-   *   Điện châm/Xông hơi) hơn "dự phòng" bất cứ khi nào phương án chính còn
-   *   xếp được (dù có thể muộn hơn dự phòng), tin tưởng vòng lặp linh hoạt 4
-   *   bước sẽ tự xoay xở các bước còn lại quanh đó. Trước đây có thêm bước
-   *   kiểm tra trước "otherStepsStillFeasible" (nếu chọn phương án chính,
-   *   các bước còn lại có còn xếp được không) — đã bỏ sau khi kiểm chứng
-   *   bằng nhiều kịch bản thật (đủ nhân sự lẫn khắt khe): việc kiểm tra
-   *   trước này quá THẬN TRỌNG, khiến nhiều ca bị chuyển sang Cứu ngải dù
-   *   Xông hơi vẫn còn dùng được — bỏ kiểm tra không hề làm tăng số ca thiếu
-   *   bước (vẫn 0 trên mọi kịch bản đã thử), chỉ tăng đáng kể số lượt Xông
-   *   hơi thực hiện được (VD 1 ngày 49 bệnh nhân: từ 41 lên 48 lượt Combo 1).
-   * - Chế độ 'max_patients': bỏ hẳn thiên hướng ưu tiên máy, luôn chọn
-   *   phương án nào cho bệnh nhân xong SỚM HƠN — để tối đa tổng số bệnh
-   *   nhân phục vụ được trong ngày thay vì tối đa số lượt dùng máy Xông. */
+   * - Chế độ 'max_xong' (mặc định): ưu tiên phương án ƯU TIÊN hơn DỰ PHÒNG
+   *   bất cứ khi nào phương án ưu tiên còn xếp được (dù có thể muộn hơn dự
+   *   phòng), tin tưởng vòng lặp linh hoạt 4 bước sẽ tự xoay xở các bước
+   *   còn lại quanh đó. Trước đây có thêm bước kiểm tra trước
+   *   "otherStepsStillFeasible" (nếu chọn phương án ưu tiên, các bước còn
+   *   lại có còn xếp được không) — đã bỏ sau khi kiểm chứng bằng nhiều kịch
+   *   bản thật (đủ nhân sự lẫn khắt khe): việc kiểm tra trước này quá THẬN
+   *   TRỌNG, khiến nhiều ca bị chuyển sang phương án dự phòng dù phương án
+   *   ưu tiên vẫn còn dùng được — bỏ kiểm tra không hề làm tăng số ca thiếu
+   *   bước (vẫn 0 trên mọi kịch bản đã thử), chỉ tăng đáng kể số lượt dùng
+   *   đúng thủ thuật đang ưu tiên (VD 1 ngày 49 bệnh nhân: từ 41 lên 48 lượt
+   *   Combo 1 khi đang ưu tiên Xông hơi).
+   * - Chế độ 'max_patients': bỏ hẳn thiên hướng ưu tiên (bỏ qua
+   *   step2Priority/step4Priority), luôn chọn phương án nào cho bệnh nhân
+   *   xong SỚM HƠN — để tối đa tổng số bệnh nhân phục vụ được trong ngày
+   *   thay vì tối đa số lượt dùng đúng 1 thủ thuật. */
   function chooseBiasedOption(primaryPlan, fallbackPlan) {
     if (!primaryPlan && !fallbackPlan) return null;
     if (!fallbackPlan) return { plan: primaryPlan, usedPrimary: true };
@@ -641,44 +657,67 @@ function generateSchedule(config, patients) {
         if (plan) options.push({ key: 'step1', finish: plan.end, choice: { plan, usedPrimary: true } });
       }
       if (pendingFlexSteps.includes('step2')) {
-        let primaryPlan = null;
-        let fallbackPlan = null;
+        // Thủ thuật nào là "ưu tiên"/"dự phòng" ở bước này do Cài đặt quyết
+        // định (step2Priority) — không hardcode "chính luôn là Điện châm"
+        // nữa, để đổi chiều ưu tiên được (xem doc comment đầu hàm).
+        const step2PrimaryCode = step2Priority === 'HC' ? 'HC' : 'DC';
+        const step2FallbackCode = step2PrimaryCode === 'DC' ? 'HC' : 'DC';
+        let dcPlan = null;
+        let hcPlan = null;
         if (!forceStep2 || forceStep2 === 'DC') {
-          primaryPlan = planSplitProcedure(procByCode.DC, patientState.cursor, fixedMonitorFor(procByCode.DC));
+          dcPlan = planSplitProcedure(procByCode.DC, patientState.cursor, fixedMonitorFor(procByCode.DC));
         }
         if (!forceStep2 || forceStep2 === 'HC') {
-          fallbackPlan = planSplitProcedure(procByCode.HC, patientState.cursor, fixedMonitorFor(procByCode.HC));
+          hcPlan = planSplitProcedure(procByCode.HC, patientState.cursor, fixedMonitorFor(procByCode.HC));
         }
-        const choice = forceStep2
-          ? (forceStep2 === 'DC' ? (primaryPlan && { plan: primaryPlan, usedPrimary: true }) : (fallbackPlan && { plan: fallbackPlan, usedPrimary: false }))
-          : chooseBiasedOption(primaryPlan, fallbackPlan);
+        const plansByCode2 = { DC: dcPlan, HC: hcPlan };
+        let choice = null;
+        let procCode2 = null;
+        if (forceStep2) {
+          if (forceStep2 === 'DC' && dcPlan) { choice = { plan: dcPlan }; procCode2 = 'DC'; }
+          else if (forceStep2 === 'HC' && hcPlan) { choice = { plan: hcPlan }; procCode2 = 'HC'; }
+        } else {
+          const picked = chooseBiasedOption(plansByCode2[step2PrimaryCode], plansByCode2[step2FallbackCode]);
+          if (picked) { choice = picked; procCode2 = picked.usedPrimary ? step2PrimaryCode : step2FallbackCode; }
+        }
         if (choice) {
-          options.push({ key: 'step2', finish: choice.plan.end, choice });
+          options.push({ key: 'step2', finish: choice.plan.end, choice, procCode: procCode2 });
         }
       }
       if (pendingFlexSteps.includes('step4')) {
-        let primaryPlan = null;
-        let fallbackPlan = null;
-        // Xông hơi CHỈ được ghép cùng Điện châm (đúng combo 1 chính thức) —
-        // "Hào châm + Xông hơi" KHÔNG nằm trong 3 combo chính thức của hồ sơ
-        // gốc (chỉ có: XBBH+DC+TC+XH, XBBH+DC+TC+CN, XBBH+HC+TC+CN). Nếu
-        // bước 2 đã chốt là Hào châm (hoặc chắc chắn sẽ là Hào châm vì Điện
-        // châm hiện không khả thi), Xông hơi không còn là lựa chọn hợp lệ,
-        // chỉ còn Cứu ngải.
+        // Thủ thuật ưu tiên/dự phòng do Cài đặt quyết định (step4Priority) —
+        // xem doc comment đầu hàm. Xông hơi CHỈ được ghép cùng Điện châm
+        // (đúng combo chính thức — "Hào châm + Xông hơi" KHÔNG nằm trong 3
+        // combo chính thức: XBBH+DC+TC+XH, XBBH+DC+TC+CN, XBBH+HC+TC+CN) —
+        // ràng buộc CỐ ĐỊNH này áp dụng BẤT KỂ đang ưu tiên Xông hơi hay Cứu
+        // ngải. Nếu bước 2 đã chốt là Hào châm (hoặc chắc chắn sẽ là Hào
+        // châm vì Điện châm hiện không khả thi), Xông hơi không còn là lựa
+        // chọn hợp lệ, chỉ còn Cứu ngải.
         const dcStillPossible = !pendingFlexSteps.includes('step2')
           ? usedStep2 === 'DC'
           : (!forceStep2 || forceStep2 === 'DC') && !!planSplitProcedure(procByCode.DC, patientState.cursor, fixedMonitorFor(procByCode.DC));
+        const step4PrimaryCode = step4Priority === 'XH' ? 'XH' : 'CN';
+        const step4FallbackCode = step4PrimaryCode === 'XH' ? 'CN' : 'XH';
+        let xhPlan = null;
+        let cnPlan = null;
         if (dcStillPossible && (!forceStep4 || forceStep4 === 'XH')) {
-          primaryPlan = planSimpleProcedure(procByCode.XH, patientState.cursor);
+          xhPlan = planSimpleProcedure(procByCode.XH, patientState.cursor);
         }
         if (!forceStep4 || forceStep4 === 'CN') {
-          fallbackPlan = planSimpleProcedure(procByCode.CN, patientState.cursor);
+          cnPlan = planSimpleProcedure(procByCode.CN, patientState.cursor);
         }
-        const choice = forceStep4
-          ? (forceStep4 === 'XH' ? (primaryPlan && { plan: primaryPlan, usedPrimary: true }) : (fallbackPlan && { plan: fallbackPlan, usedPrimary: false }))
-          : chooseBiasedOption(primaryPlan, fallbackPlan);
-        if (choice) {
-          options.push({ key: 'step4', finish: choice.plan.end, choice });
+        const plansByCode4 = { XH: xhPlan, CN: cnPlan };
+        let choice4 = null;
+        let procCode4 = null;
+        if (forceStep4) {
+          if (forceStep4 === 'XH' && xhPlan) { choice4 = { plan: xhPlan }; procCode4 = 'XH'; }
+          else if (forceStep4 === 'CN' && cnPlan) { choice4 = { plan: cnPlan }; procCode4 = 'CN'; }
+        } else {
+          const picked4 = chooseBiasedOption(plansByCode4[step4PrimaryCode], plansByCode4[step4FallbackCode]);
+          if (picked4) { choice4 = picked4; procCode4 = picked4.usedPrimary ? step4PrimaryCode : step4FallbackCode; }
+        }
+        if (choice4) {
+          options.push({ key: 'step4', finish: choice4.plan.end, choice: choice4, procCode: procCode4 });
         }
       }
       if (!step3Done) {
@@ -702,23 +741,19 @@ function generateSchedule(config, patients) {
         commitSimple(procByCode.XBBH, winner.choice.plan, patientState);
         step1Done = true;
       } else if (winner.key === 'step2') {
-        // Khi ép combo, procCode LUÔN đúng bằng chính giá trị ép (forceStep2)
-        // bất kể đó là phương án "chính" (DC) hay "dự phòng" (HC) — trước đây
-        // nhánh dự phòng bị suy luận sai thành 'DC' mỗi khi forceStep2==='HC'
-        // (coi mọi giá trị ép khác 'DC' như thể không hề bị ép), khiến ép
-        // Combo 3 (Hào châm) âm thầm xếp NHẦM thành Điện châm.
-        const procCode = forceStep2 || (winner.choice.usedPrimary ? 'DC' : 'HC');
-        const proc = procByCode[procCode];
+        // `procCode` đã được chốt đúng ngay khi tạo option (ép combo, hay
+        // theo step2Priority) — không còn suy luận lại từ usedPrimary ở đây
+        // (trước đây suy luận sai 'DC' cho mọi trường hợp dự phòng khi ép
+        // combo, khiến ép Combo 3 (Hào châm) âm thầm xếp NHẦM thành Điện
+        // châm — nay không còn khả năng xảy ra vì procCode luôn tường minh).
+        const proc = procByCode[winner.procCode];
         commitSplit(proc, winner.choice.plan, patientState);
-        usedStep2 = procCode;
+        usedStep2 = winner.procCode;
         pendingFlexSteps.splice(pendingFlexSteps.indexOf('step2'), 1);
       } else if (winner.key === 'step4') {
-        // Tương tự step2: ép combo luôn ưu tiên đúng giá trị ép, kể cả khi đó
-        // là phương án dự phòng (CN) — trước đây bị suy luận sai thành 'XH'.
-        const procCode = forceStep4 || (winner.choice.usedPrimary ? 'XH' : 'CN');
-        const proc = procByCode[procCode];
+        const proc = procByCode[winner.procCode];
         commitSimple(proc, winner.choice.plan, patientState);
-        usedStep4 = procCode;
+        usedStep4 = winner.procCode;
         pendingFlexSteps.splice(pendingFlexSteps.indexOf('step4'), 1);
       } else {
         commitSplit(procByCode.TC, winner.choice.plan, patientState);

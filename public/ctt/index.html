@@ -240,11 +240,30 @@
           <p class="muted" style="margin-top:0;">Chọn thuật toán ưu tiên theo mục tiêu nào khi chia thủ thuật.</p>
           <label style="display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:10px 0;cursor:pointer;">
             <input type="radio" name="opt-mode" value="max_xong" id="opt-mode-xong" style="margin-top:3px;">
-            <span><b>Tối đa hoá Xông hơi</b> — tận dụng tối đa 2 máy Xông, miễn không làm bệnh nhân thiếu bước. Dùng khi lượng bệnh nhân còn trong khả năng đáp ứng.</span>
+            <span><b>Ưu tiên theo thủ thuật đã chọn</b> — ở mỗi bước có thể chọn 1 trong 2 thủ thuật (Điện châm/Hào châm, Xông hơi/Cứu ngải), luôn ưu tiên đúng thủ thuật đã chọn bên dưới, miễn không làm bệnh nhân thiếu bước. Dùng khi lượng bệnh nhân còn trong khả năng đáp ứng.</span>
           </label>
+          <div id="opt-mode-priority-wrap" style="margin:4px 0 10px 26px;padding:10px 12px;background:var(--cream-2);border-radius:8px;">
+            <div class="row">
+              <div>
+                <label style="margin-top:0;">Bước Điện châm/Hào châm: ưu tiên</label>
+                <select id="opt-step2-priority">
+                  <option value="DC">Điện châm</option>
+                  <option value="HC">Hào châm</option>
+                </select>
+              </div>
+              <div>
+                <label style="margin-top:0;">Bước Xông hơi/Cứu ngải: ưu tiên</label>
+                <select id="opt-step4-priority">
+                  <option value="XH">Xông hơi</option>
+                  <option value="CN">Cứu ngải</option>
+                </select>
+              </div>
+            </div>
+            <p class="muted" style="margin:8px 0 0;">Xông hơi vẫn chỉ ghép được cùng Điện châm (đúng 3 combo chính thức) — nếu đang ưu tiên Hào châm ở bước trên, bước này tự động dùng Cứu ngải bất kể chọn gì ở đây.</p>
+          </div>
           <label style="display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:10px 0;cursor:pointer;">
             <input type="radio" name="opt-mode" value="max_patients" id="opt-mode-patients" style="margin-top:3px;">
-            <span><b>Tối đa hoá số bệnh nhân đáp ứng</b> — luôn chọn phương án nhanh nhất cho từng người, kể cả khi phải bớt dùng máy Xông. Dùng khi lượng bệnh nhân vượt khả năng phục vụ.</span>
+            <span><b>Tối đa hoá số bệnh nhân đáp ứng</b> — luôn chọn phương án nhanh nhất cho từng người, bỏ qua thứ tự ưu tiên ở trên. Dùng khi lượng bệnh nhân vượt khả năng phục vụ.</span>
           </label>
           <button class="btn btn-primary btn-sm" id="btn-save-opt-mode" style="margin-top:8px;">Lưu mục tiêu tối ưu</button>
         </div>

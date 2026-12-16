@@ -36,6 +36,12 @@ async function loadCttConfig(date) {
   ];
   const transferBufferMinutes = Number(settings.transfer_buffer_minutes || 2);
   const optimizationMode = settings.optimization_mode === 'max_patients' ? 'max_patients' : 'max_xong';
+  // Thủ thuật ưu tiên ở từng "khe co dãn" khi optimizationMode='max_xong'
+  // (xem giải thích đầy đủ trong doc comment của generateSchedule) — mặc
+  // định step4Priority='CN' (ưu tiên Cứu ngải) theo yêu cầu CEO tháng
+  // 12/2026, đổi từ mặc định cũ 'XH' (Xông hơi).
+  const step2Priority = settings.step2_priority === 'HC' ? 'HC' : 'DC';
+  const step4Priority = settings.step4_priority === 'XH' ? 'XH' : 'CN';
 
   const fixedMonitorByProcId = new Map();
   for (const row of fixedMonitorRows || []) fixedMonitorByProcId.set(row.procedure_type_id, row.staff_id);
@@ -103,7 +109,7 @@ async function loadCttConfig(date) {
   }
 
   return {
-    schedulerConfig: { shifts, transferBufferMinutes, procedures, staff: schedulableStaff, machines: machines.filter((m) => m.active), comboLabels, optimizationMode },
+    schedulerConfig: { shifts, transferBufferMinutes, procedures, staff: schedulableStaff, machines: machines.filter((m) => m.active), comboLabels, optimizationMode, step2Priority, step4Priority },
     raw: { staff, machines, procedures: procRows || [], combos: comboRows || [], settings: settingRows || [], fixedMonitor: fixedMonitorRows || [] },
     duplicateStaffNames,
   };
