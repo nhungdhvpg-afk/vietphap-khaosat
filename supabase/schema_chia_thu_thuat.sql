@@ -184,9 +184,9 @@ insert into ctt_procedure_types
    can_split, active_minutes, monitor_minutes, monitor_max_patients, perform_roles, monitor_roles, is_exam, price)
 values
   ('XBBH', 'Xoa bóp bấm huyệt', 30, false, null, 0, false, null, null, 10, array['BS','YS'],    null, false, 76000),
-  ('DC',   'Điện châm',         25, true,  'CHAM', 0, true,  6,   19,  4,  array['BS','YS'],    array['DD'], false, 78300),
-  ('HC',   'Hào châm',          25, false, null,   0, true,  5,   20,  8,  array['BS','YS'],    array['DD'], false, 76300),
-  ('TC',   'Thủy châm',         25, false, null,   0, true,  11,  14,  4,  array['BS'],         array['DD'], false, 77100),
+  ('DC',   'Điện châm',         25, true,  'CHAM', 0, true,  6,   19,  999999,  array['BS','YS'],    array['DD'], false, 78300),
+  ('HC',   'Hào châm',          25, false, null,   0, true,  5,   20,  999999,  array['BS','YS'],    array['DD'], false, 76300),
+  ('TC',   'Thủy châm',         25, false, null,   0, true,  11,  14,  999999,  array['BS'],         array['DD'], false, 77100),
   ('XH',   'Xông hơi',          15, true,  'XONG', 0, false, null, null, 10, array['YS'],        null, false, 50000),
   ('CN',   'Cứu ngải',          15, false, null,   0, false, null, null, 10, array['BS','YS'],    null, false, 37000),
   ('GH',   'Giác hơi',          15, false, null,   0, false, null, null, 10, array['BS','YS'],    null, false, 0),
