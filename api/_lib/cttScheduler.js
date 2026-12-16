@@ -1193,6 +1193,28 @@ function generateSchedule(config, patients) {
     }
   }
 
+  // ---- Tự kiểm tra MÁY: 1 máy không được dùng cho 2 bệnh nhân chồng giờ
+  // nhau (khác với nhân sự "trông", máy KHÔNG có mô hình sức chứa — mỗi máy
+  // chỉ phục vụ đúng 1 người tại 1 thời điểm). Lưới an toàn cuối cùng, cùng
+  // tinh thần với kiểm tra nhân sự ở trên.
+  {
+    const byMachine = new Map();
+    for (const e of scheduleEntries) {
+      if (!e.machineId) continue;
+      if (!byMachine.has(e.machineId)) byMachine.set(e.machineId, []);
+      byMachine.get(e.machineId).push({ start: e.start, end: e.end, patientId: e.patientId, procedureCode: e.procedureCode });
+    }
+    for (const [machineId, intervals] of byMachine) {
+      const sorted = intervals.slice().sort((a, b) => a.start - b.start);
+      for (let i = 0; i < sorted.length - 1; i++) {
+        const a = sorted[i];
+        const b = sorted[i + 1];
+        if (b.start >= a.end - MINUTE_EPS) continue; // đã sort theo start -> chỉ cần so cặp liền kề
+        throw new Error(`Lỗi chia lịch: máy ${machineId} bị gán chồng giờ (${a.procedureCode} BN${a.patientId} ${minutesToHHMM(a.start)}-${minutesToHHMM(a.end)} vs ${b.procedureCode} BN${b.patientId} ${minutesToHHMM(b.start)}-${minutesToHHMM(b.end)}).`);
+      }
+    }
+  }
+
   return {
     scheduleEntries,
     warnings,
