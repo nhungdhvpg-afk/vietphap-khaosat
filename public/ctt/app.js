@@ -571,6 +571,9 @@ function renderSettings() {
   const optMode = settingsMap.optimization_mode === 'max_patients' ? 'max_patients' : 'max_xong';
   $('#opt-mode-xong').checked = optMode === 'max_xong';
   $('#opt-mode-patients').checked = optMode === 'max_patients';
+  $('#opt-step2-priority').value = settingsMap.step2_priority === 'HC' ? 'HC' : 'DC';
+  $('#opt-step4-priority').value = settingsMap.step4_priority === 'XH' ? 'XH' : 'CN';
+  $('#opt-mode-priority-wrap').style.display = optMode === 'max_xong' ? '' : 'none';
 
   // Nhân sự
   $('#staff-tbody').innerHTML = (c.staff || []).map((s) => `
@@ -693,9 +696,17 @@ $('#btn-save-settings').addEventListener('click', async () => {
   await loadConfigAndRenderSettings();
 });
 
+$all('input[name="opt-mode"]').forEach((el) => {
+  el.addEventListener('change', () => {
+    $('#opt-mode-priority-wrap').style.display = $('#opt-mode-xong').checked ? '' : 'none';
+  });
+});
+
 $('#btn-save-opt-mode').addEventListener('click', async () => {
   const optimization_mode = $('#opt-mode-patients').checked ? 'max_patients' : 'max_xong';
-  await api('/api/ctt-config', { method: 'POST', body: JSON.stringify({ action: 'update_settings', payload: { optimization_mode } }) });
+  const step2_priority = $('#opt-step2-priority').value === 'HC' ? 'HC' : 'DC';
+  const step4_priority = $('#opt-step4-priority').value === 'XH' ? 'XH' : 'CN';
+  await api('/api/ctt-config', { method: 'POST', body: JSON.stringify({ action: 'update_settings', payload: { optimization_mode, step2_priority, step4_priority } }) });
   await loadConfigAndRenderSettings();
 });
 
