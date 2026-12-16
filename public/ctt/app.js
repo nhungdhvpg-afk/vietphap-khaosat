@@ -78,6 +78,7 @@ async function checkScheduleExists(date) {
       const sc = result.summary && result.summary.shiftCapacity;
       if (sc && sc[0]) { $('#input-reserved-morning').value = sc[0].reservedSlots || 0; $('#input-checkpoint-morning').value = sc[0].minAfterCheckpoint || 0; }
       if (sc && sc[1]) { $('#input-reserved-afternoon').value = sc[1].reservedSlots || 0; $('#input-checkpoint-afternoon').value = sc[1].minAfterCheckpoint || 0; }
+      $('#input-target-headcount').value = (result.summary && result.summary.targetHeadcount) || 0;
     } else {
       scheduleExistsForDate = null;
       lastGenerateResult = null;
@@ -229,11 +230,12 @@ $('#btn-generate').addEventListener('click', async () => {
     morning: Math.max(0, Math.floor(Number($('#input-checkpoint-morning').value) || 0)),
     afternoon: Math.max(0, Math.floor(Number($('#input-checkpoint-afternoon').value) || 0)),
   };
+  const targetHeadcount = Math.max(0, Math.floor(Number($('#input-target-headcount').value) || 0));
   const btn = $('#btn-generate');
   btn.disabled = true;
   $('#generate-status').textContent = 'Đang chia thủ thuật cho ' + patients.length + ' bệnh nhân...';
   try {
-    const result = await api('/api/ctt-generate', { method: 'POST', body: JSON.stringify({ date, patients, reservedSlots, minAfterCheckpoint }) });
+    const result = await api('/api/ctt-generate', { method: 'POST', body: JSON.stringify({ date, patients, reservedSlots, minAfterCheckpoint, targetHeadcount }) });
     lastResult = result;
     lastGenerateResult = result;
     scheduleExistsForDate = date;
@@ -342,9 +344,16 @@ function renderResults(containerSel, result) {
   }
 
   if (summary) {
+    // Từ khi có "mục tiêu số người cần chia", completedPatients có thể gồm
+    // cả người bị RÚT GỌN (3/2 bước) để đạt đủ mục tiêu — tách riêng ra để
+    // không hiểu nhầm "hoàn thành" là luôn đủ 4 bước.
+    const reducedPatientIds = new Set(entries.filter((e) => e.comboCode && e.comboCode.startsWith('RUTGON:')).map((e) => e.patientId));
+    const targetHeadcount = summary.targetHeadcount || 0;
     html += `<div class="panel"><h3>Tổng quan</h3><div class="kpi-grid">
       <div class="kpi"><div class="v">${summary.totalPatients}</div><div class="l">Tổng bệnh nhân</div></div>
-      <div class="kpi"><div class="v">${summary.completedPatients}</div><div class="l">Hoàn thành đủ phác đồ</div></div>
+      ${targetHeadcount > 0 ? `<div class="kpi"><div class="v">${summary.completedPatients}/${targetHeadcount}</div><div class="l">Đạt mục tiêu đã đặt</div></div>` : ''}
+      <div class="kpi"><div class="v">${summary.completedPatients - reducedPatientIds.size}</div><div class="l">Hoàn thành đủ phác đồ (4 bước)</div></div>
+      ${reducedPatientIds.size > 0 ? `<div class="kpi"><div class="v">${reducedPatientIds.size}</div><div class="l">Rút gọn (3/2 bước) để đạt mục tiêu</div></div>` : ''}
       <div class="kpi"><div class="v">${summary.incompletePatients}</div><div class="l">Thiếu bước (hết giờ/chỗ)</div></div>
       ${Object.entries(summary.comboCount || {}).map(([code, n]) => `<div class="kpi"><div class="v">${n}</div><div class="l">Combo ${code}</div></div>`).join('')}
     </div></div>`;

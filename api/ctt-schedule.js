@@ -113,18 +113,19 @@ module.exports = async (req, res) => {
     // nhân mới nhập viện ngay lúc đó.
     const { data: reserveRow } = await db
       .from('ctt_reserved_slots')
-      .select('morning_slots, afternoon_slots, min_after_checkpoint_morning, min_after_checkpoint_afternoon')
+      .select('morning_slots, afternoon_slots, min_after_checkpoint_morning, min_after_checkpoint_afternoon, target_headcount')
       .eq('date', date)
       .maybeSingle();
     const reservedByShift = [reserveRow?.morning_slots || 0, reserveRow?.afternoon_slots || 0];
     const minCheckpointByShift = [reserveRow?.min_after_checkpoint_morning || 0, reserveRow?.min_after_checkpoint_afternoon || 0];
+    const targetHeadcount = reserveRow?.target_headcount || 0;
     const shiftCapacity = schedulerConfig.shifts.map((s, i) => {
       const examCounter = new Set(scheduleEntries.filter((e) => e.start >= s.start && e.start < s.end).map((e) => e.patientId)).size;
       const cap = estimateRemainingCapacity(schedulerConfig, scheduleEntries, i, examCounter);
       return { start: s.start, end: s.end, startLabel: minutesToHHMM(s.start), endLabel: minutesToHHMM(s.end), reservedSlots: reservedByShift[i], minAfterCheckpoint: minCheckpointByShift[i], remainingFit: cap.fit, remainingAtLeast: cap.atLeast };
     });
 
-    const summary = { totalPatients, completedPatients: totalPatients - incompletePatients, incompletePatients, comboCount, procedureCount, machineUtilization, shiftCapacity };
+    const summary = { totalPatients, completedPatients: totalPatients - incompletePatients, incompletePatients, targetHeadcount, comboCount, procedureCount, machineUtilization, shiftCapacity };
 
     res.status(200).json({ date, patients, scheduleEntries, warnings, summary, duplicateStaffNames });
   } catch (e) {
