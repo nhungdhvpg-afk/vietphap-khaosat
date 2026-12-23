@@ -28,6 +28,15 @@ button.danger{color:var(--bad);border-color:#f3c3c3}
 .task{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px;background:#fff}
 .task.over{border-left:4px solid var(--bad)}
 .task.help{border-left:4px solid var(--warn)}
+.task.urgent{border:2px solid var(--bad);background:#fff5f5}
+.tag.urgent,button.urgent{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:600}
+.detail{white-space:pre-wrap;overflow-wrap:anywhere;background:#f9fafb;border-radius:7px;padding:8px 10px;margin-top:8px;font-size:14px}
+.detail b{display:block;font-size:12px;color:var(--mute);font-weight:600}
+.field{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:12px;color:var(--mute)}
+textarea{width:100%;resize:vertical}
+#urgentBox{background:var(--bad);color:#fff;border-color:var(--bad)}
+#urgentBox h2{font-size:16px;margin:0 0 8px}
+#urgentBox .item{background:#fff;color:var(--ink);border-radius:8px;padding:10px;margin-top:8px}
 .task.done{opacity:.65}
 .task .top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .task .title{font-weight:600}
@@ -69,6 +78,8 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
     <div class="mode" id="mode">Đang kết nối dữ liệu...</div>
   </header>
   <main>
+    <div class="card hidden" id="urgentBox" role="alert"></div>
+
     <div class="card hidden" id="filterBox">
       <div class="row"><strong>Xem việc của</strong><select id="viewStaff" aria-label="Xem việc của"></select><button id="goStaff">Thêm / quản lý nhân viên</button></div>
     </div>
@@ -93,6 +104,7 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
           </select>
         </label>
       </div>
+      <label class="field">Yêu cầu chi tiết (không bắt buộc)<textarea id="nDetail" rows="3" maxlength="4000" placeholder="Ví dụ: đối chiếu từng nhà cung cấp, ghi rõ chênh lệch, gửi file trước 16h"></textarea></label>
       <div class="row" style="margin-top:10px">
         <button class="primary" id="addBtn">Thêm việc</button>
         <span class="err" id="addErr"></span>
