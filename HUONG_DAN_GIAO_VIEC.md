@@ -34,6 +34,20 @@ Merge vào nhánh chính, Vercel tự build. Mở `<link-app>/giao-viec`.
 - Mã 2 số tiện nhưng dễ đoán: không ghi thông tin bệnh nhân vào nội dung việc.
 - Màn hình tự cập nhật mỗi 30 giây.
 
+## Việc của quản lý và gắn nhân sự
+
+Trang quản lý có 2 thẻ: **Việc của tôi** và **Việc nhân viên**.
+
+- **Việc của tôi:** quản lý lập kế hoạch và ghi tiến độ của mình. Nhân viên
+  không thấy.
+- **+ Gắn nhân sự:** giao một phần việc cho nhân viên, có hạn và yêu cầu riêng.
+  Phần đó vào danh sách của họ như việc được giao. Họ chỉ biết thêm tên và
+  tiến độ chung của việc chính.
+- **Tiến độ việc chính** là trung bình các phần. Mọi phần xong thì hiện "chờ
+  chốt", quản lý tự chuyển việc chính sang "Xong".
+- **Gỡ:** phần việc biến khỏi danh sách của nhân viên, nhật ký vẫn giữ. Còn
+  người đang gắn thì chưa xóa được việc chính.
+
 ## Yêu cầu chi tiết và nhắc gấp
 
 - **Yêu cầu chi tiết:** nhập khi giao việc, hoặc sửa sau ngay trong thẻ việc.

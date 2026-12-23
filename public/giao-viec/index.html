@@ -37,6 +37,17 @@ textarea{width:100%;resize:vertical}
 #urgentBox{background:var(--bad);color:#fff;border-color:var(--bad)}
 #urgentBox h2{font-size:16px;margin:0 0 8px}
 #urgentBox .item{background:#fff;color:var(--ink);border-radius:8px;padding:10px;margin-top:8px}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tabs button{flex:1;font-weight:600}
+.tabs button[aria-pressed="true"]{background:var(--red);color:#fff;border-color:var(--red)}
+.parts{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.parts h3{font-size:13px;margin:0 0 6px;color:var(--mute)}
+.part{border:1px solid var(--line);border-radius:7px;padding:8px 10px;margin-bottom:6px;background:#fafafa}
+.part.over{border-left:4px solid var(--bad)}
+.part.urgent{border-color:var(--bad);background:#fff5f5}
+.tag.ok{background:#dcfce7;color:var(--ok)}
+progress{width:100%;height:10px;accent-color:var(--ok)}
+.attach{border:1px dashed #cfd3da;border-radius:8px;padding:10px;margin-top:8px}
 .task.done{opacity:.65}
 .task .top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .task .title{font-weight:600}
@@ -80,6 +91,11 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
   <main>
     <div class="card hidden" id="urgentBox" role="alert"></div>
 
+    <div class="tabs hidden" id="tabs">
+      <button data-tab="mine">Việc của tôi</button>
+      <button data-tab="team">Việc nhân viên</button>
+    </div>
+
     <div class="card hidden" id="filterBox">
       <div class="row"><strong>Xem việc của</strong><select id="viewStaff" aria-label="Xem việc của"></select><button id="goStaff">Thêm / quản lý nhân viên</button></div>
     </div>
@@ -95,7 +111,7 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
       <h2 id="addTitle" style="font-size:15px;margin:0 0 8px">Giao việc mới</h2>
       <div class="grid">
         <label>Nội dung<input id="nTitle" type="text" placeholder="Ví dụ: Đối chiếu hóa đơn tháng 12"></label>
-        <label><span id="ownerLabel">Giao cho</span><select id="nOwner"></select></label>
+        <label id="ownerField"><span id="ownerLabel">Giao cho</span><select id="nOwner"></select></label>
         <label>Hạn chót<input id="nDeadline" type="date"></label>
         <label>Ưu tiên
           <select id="nPriority">
