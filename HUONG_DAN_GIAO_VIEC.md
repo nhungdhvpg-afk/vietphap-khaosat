@@ -23,7 +23,7 @@ Merge vào nhánh chính, Vercel tự build. Mở `<link-app>/giao-viec`.
 | Xem việc | Của mình | Tất cả |
 | Thêm việc | Cho chính mình | Cho mọi nhân viên |
 | Sửa trạng thái, tiến độ, ghi chú, cần hỗ trợ; xóa | Việc của mình | Mọi việc |
-| Báo cáo tuần, Hiệu quả, cấp lại mã | Không | Có |
+| Báo cáo tuần, Hiệu quả, quản lý nhân viên | Không | Có |
 
 - Đăng nhập giữ 7 ngày trên máy đó. Máy dùng chung: bấm **Thoát**.
 - Mã gồm **tên không dấu + 2 số**, ví dụ HOA88. Gõ thường, gõ có dấu đều được.
@@ -34,22 +34,20 @@ Merge vào nhánh chính, Vercel tự build. Mở `<link-app>/giao-viec`.
 
 ## Việc quản trị hay gặp
 
-- **Nhân viên quên mã:** mục "Nhân viên quên mã?" cuối trang quản lý. Mã cũ
-  và mọi máy đang đăng nhập bằng mã cũ hết hiệu lực ngay.
-- Các việc sau chạy trong SQL Editor:
+Trên trang quản lý, bấm **Thêm / quản lý nhân viên** ở đầu trang:
+
+- **Thêm nhân viên:** nhập tên và bộ phận, bấm "Thêm nhân viên". Mã hiện ra
+  một lần, lấy theo tên gọi: "Nguyễn Thị Hoa" có mã dạng HOA88.
+- **Quên mã:** bấm "Cấp mã mới". Mã cũ và mọi máy đang đăng nhập hết hiệu lực.
+- **Sửa tên, bộ phận:** sửa ngay trong bảng, rời ô là lưu. Mã không đổi.
+- **Nghỉ việc:** bấm "Cho nghỉ". Người đó không đăng nhập được, lịch sử việc
+  vẫn giữ. "Mở lại" thì dùng lại mã cũ.
+
+Hai việc sau chạy trong SQL Editor:
 
 ```sql
 -- Quản lý quên mã
 select staff_issue_code(id) from staff where name = 'Chị Rose';
-
--- Sửa bộ phận
-update staff set dept = 'Nội' where name = 'Nội - Mỹ Lệ';
-
--- Thêm người, rồi cấp mã bằng nút trên trang
-insert into staff (name, dept) values ('Tên', 'Bộ phận');
-
--- Nghỉ việc (giữ lại lịch sử việc, không đăng nhập được nữa)
-update staff set active = false where name = 'Tên';
 
 -- Nhật ký: ai đổi gì, lúc nào
 select e.at at time zone 'Asia/Ho_Chi_Minh' as luc, s.name, t.title, e.field, e.old_value, e.new_value
