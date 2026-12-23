@@ -53,14 +53,14 @@ async function getMe(db, req) {
 }
 
 async function login(db, req, res, payload) {
-  const code = String(payload.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 32);
+  const code = String(payload.code || '').normalize('NFD').toUpperCase().replace(/Đ/g, 'D').replace(/[^A-Z0-9]/g, '').slice(0, 32);
   if (!code) throw new HttpError(400, 'Nhập mã truy cập.');
   const ip = String(req.headers['x-real-ip'] || 'unknown');
   const token = crypto.randomBytes(32).toString('base64url');
   const result = must(await db.rpc('staff_login', {
     p_code: code, p_ip_hash: sha256(ip), p_token_hash: sha256(token), p_days: SESSION_DAYS,
   }));
-  if (result === 'locked') throw new HttpError(429, 'Nhập sai quá nhiều lần. Thử lại sau 15 phút.');
+  if (result === 'locked') throw new HttpError(429, 'Nhập sai quá nhiều lần nên tạm khóa. Nhờ quản lý cấp lại mã.');
   if (result !== 'ok') throw new HttpError(401, 'Mã không đúng.');
   setCookie(res, token, SESSION_DAYS * 86400);
   return { ok: true };

@@ -7,6 +7,8 @@ thêm biến môi trường. Nhân viên vào bằng **mã cá nhân**, không c
 
 1. Supabase (project `vietphap-khaosat2`) > **SQL Editor > New query**.
 2. Dán toàn bộ `supabase/schema_giao_viec.sql`, bấm **Run**.
+   Đã chạy bản trước (mã 8 ký tự) thì chạy lại bản này: mọi người được cấp
+   mã mới, việc đã nhập không mất.
 3. Kết quả hiện ra là **mã đăng nhập của từng người. Chép lại ngay**: mã chỉ
    hiện 1 lần. Gửi riêng cho từng người, không gửi vào nhóm chung.
 
@@ -24,7 +26,10 @@ Merge vào nhánh chính, Vercel tự build. Mở `<link-app>/giao-viec`.
 | Báo cáo tuần, Hiệu quả, cấp lại mã | Không | Có |
 
 - Đăng nhập giữ 7 ngày trên máy đó. Máy dùng chung: bấm **Thoát**.
-- Sai mã 20 lần trong 15 phút từ cùng một mạng thì tạm khóa đăng nhập mạng đó.
+- Mã gồm **tên không dấu + 2 số**, ví dụ HOA88. Gõ thường, gõ có dấu đều được.
+- Sai 10 lần trong 24 giờ với cùng một tên thì tên đó bị khóa; cấp lại mã là mở.
+  Sai 20 lần trong 15 phút từ cùng một mạng thì mạng đó chờ 15 phút.
+- Mã 2 số tiện nhưng dễ đoán: không ghi thông tin bệnh nhân vào nội dung việc.
 - Màn hình tự cập nhật mỗi 30 giây.
 
 ## Việc quản trị hay gặp
