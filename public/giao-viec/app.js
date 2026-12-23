@@ -1,0 +1,353 @@
+/* Bảng giao việc — Việt Pháp. Giao diện giữ theo bản thử giao-viec.html; dữ
+   liệu và phân quyền nằm ở máy chủ (api/giao-viec.js). Trang này không chứa
+   mã đăng nhập và không gọi thẳng Supabase. */
+const STATUS = {todo:"Chưa làm", doing:"Đang làm", wait:"Đang chờ", done:"Xong"};
+const MODE_OK = "Dữ liệu dùng chung: mọi thay đổi được lưu và hiện cho quản lý.";
+const REFRESH_MS = 30000;
+
+let me = null;
+let staff = [];
+let tasks = [];
+let pending = 0;          // số thao tác ghi chưa xong
+let writeSeq = 0;         // tăng mỗi lần ghi, để bỏ kết quả tải lại đã cũ
+let queue = Promise.resolve();
+let renderLater = false; // danh sách cần vẽ lại nhưng đang hoãn
+let renderTimer = 0;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const today = () => fmtDate(new Date());
+const isOver = t => t.deadline && t.deadline < today() && t.status !== "done";
+const person = id => staff.find(s=>s.id===id);
+const isManager = () => !!me && me.role==="manager";
+function setMode(text){ $("mode").textContent = text; }
+
+async function api(query, body){
+  let res;
+  try{
+    res = await fetch("/api/giao-viec"+query, body
+      ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}
+      : {});
+  }catch(e){ throw new Error("Mất kết nối mạng."); }
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok){
+    const err = new Error(data.error || "Lỗi máy chủ ("+res.status+").");
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+// ---- Đăng nhập -------------------------------------------------------------
+function showLogin(msg){
+  me = null; staff = []; tasks = [];
+  // Xóa dữ liệu của người trước khỏi trang (máy dùng chung).
+  ["list","weekBox","eff","report","codeOut"].forEach(id=>{ $(id).innerHTML = ""; });
+  $("report").classList.add("hidden");
+  $("copyBtn").classList.add("hidden");
+  $("app").classList.add("hidden");
+  $("login").classList.remove("hidden");
+  $("code").value = "";
+  $("loginErr").textContent = msg || "";
+}
+
+function showApp(){
+  const isM = isManager();
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("whoami").textContent = me.name + (isM ? " (quản lý)" : " · " + me.dept);
+  ["reportBox","effBox","codeBox"].forEach(id=>$(id).classList.toggle("hidden", !isM));
+  $("addTitle").textContent = isM ? "Giao việc mới" : "Lập kế hoạch cá nhân";
+  $("ownerLabel").textContent = isM ? "Giao cho" : "Người thực hiện";
+  $("addBtn").textContent = isM ? "Giao việc" : "Thêm vào kế hoạch";
+  const opts = staff.filter(s=>s.role==="staff" && s.active)
+    .map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+  $("nOwner").innerHTML = opts;
+  $("codeStaff").innerHTML = opts;
+}
+
+async function login(){
+  const btn = $("loginBtn");
+  if(btn.disabled) return;
+  btn.disabled = true;
+  $("loginErr").textContent = "";
+  try{
+    await api("", {action:"login", payload:{code:$("code").value}});
+    await start();
+  }catch(e){ $("loginErr").textContent = e.message; }
+  btn.disabled = false;
+}
+
+async function logout(){
+  try{ await api("", {action:"logout"}); }
+  catch(e){
+    if(e.status!==401){ setMode("Chưa thoát được: "+e.message+" Thử lại."); return; }
+  }
+  showLogin();
+}
+
+// ---- Dữ liệu ---------------------------------------------------------------
+async function start(){
+  const d = await api("");
+  me = d.me; staff = d.staff; tasks = d.tasks;
+  showApp();
+  setMode(MODE_OK);
+  render();
+}
+
+function onError(e){
+  if(e.status===401){ showLogin("Phiên đăng nhập đã hết hạn. Nhập lại mã."); return; }
+  setMode("Lỗi: "+e.message);
+}
+
+async function refresh(){
+  if(!me || pending) return;
+  const seq = writeSeq, who = me.id;
+  try{
+    const d = await api("");
+    if(!me || me.id!==who || seq!==writeSeq) return;
+    staff = d.staff; tasks = d.tasks;
+    setMode(MODE_OK);
+    softRender();
+  }catch(e){ if(me && me.id===who) onError(e); }
+}
+
+/** Ghi lần lượt từng thao tác, để thao tác trước không đè lên thao tác sau. */
+function send(body){
+  pending++; writeSeq++;
+  const p = queue.then(()=>api("", body));
+  queue = p.catch(()=>{}).then(()=>{ pending--; });
+  return p;
+}
+
+function update(id, field, value){
+  const i = tasks.findIndex(x=>x.id===id);
+  if(i<0) return;
+  tasks[i] = {...tasks[i], [field]:value};
+  if(field==="status" && value==="done") tasks[i].progress = 100;
+  softRender();
+  send({action:"update", payload:{id, field, value}}).then(d=>{
+    if(!me) return;
+    setMode(MODE_OK);
+    // Còn thao tác khác đang chờ thì để lần ghi cuối cập nhật.
+    const j = tasks.findIndex(x=>x.id===id);
+    if(pending<=1 && j>=0){ tasks[j] = d.task; softRender(); }
+  }).catch(writeFailed);
+}
+
+function writeFailed(e){
+  if(!me) return;
+  if(e.status===401){ onError(e); return; }
+  // Tải lại để màn hình khớp với dữ liệu thật, rồi mới báo lỗi.
+  queue.then(refresh).then(()=>{ if(me) setMode("Không lưu được thay đổi: "+e.message); });
+}
+
+// ---- Hiển thị --------------------------------------------------------------
+/** Đang gõ ghi chú / kéo tiến độ / chờ xác nhận xóa thì hoãn vẽ lại danh sách. */
+function busy(){
+  const a = document.activeElement;
+  return !!document.querySelector('#list [data-armed="1"]') || (a && $("list").contains(a));
+}
+function softRender(){
+  if(!me) return;
+  stats(tasks); renderWeek(tasks);
+  renderLater = true;
+  renderSoon();
+}
+/** Chờ một nhịp rồi mới vẽ: rời ô ghi chú bằng cách bấm thẳng vào nút/ô khác
+ * thì cú bấm đó phải xong trước, nếu không nó rơi vào phần tử đã bị thay. */
+function renderSoon(){
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(()=>{ if(renderLater && me && !busy()) renderList(); }, 300);
+}
+function render(){ stats(tasks); renderWeek(tasks); renderList(); }
+$("list").addEventListener("focusout", renderSoon);
+
+function stats(list){
+  $("sTotal").textContent = list.length;
+  $("sDoing").textContent = list.filter(t=>t.status==="doing").length;
+  $("sOver").textContent = list.filter(isOver).length;
+  $("sHelp").textContent = list.filter(t=>t.help && t.status!=="done").length;
+}
+
+function taskHTML(t, isM){
+  const cls = ["task", isOver(t)?"over":"", t.help?"help":"", t.status==="done"?"done":""].join(" ");
+  const opts = Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${t.status===k?"selected":""}>${v}</option>`).join("");
+  return `<div class="${cls}" data-id="${esc(t.id)}">
+    <div class="top">
+      <div>
+        <div class="title">${esc(t.title)}</div>
+        <div class="meta">${isM?"Giao cho: "+esc(person(t.owner)?.name)+" · ":""}Hạn: ${esc(t.deadline||"—")} ${t.priority==="high"?"· Ưu tiên cao":""}${isM && t.self_assigned?" · Tự lập":""}</div>
+      </div>
+      <div>
+        ${isOver(t)?'<span class="tag over">Quá hạn</span> ':""}
+        ${t.help?'<span class="tag help">Cần hỗ trợ</span>':""}
+      </div>
+    </div>
+    <div class="grid">
+      <label>Trạng thái<select data-f="status">${opts}</select></label>
+      <label><span>Tiến độ: <span data-pv>${t.progress}</span>%</span><input type="range" min="0" max="100" step="5" value="${t.progress}" data-f="progress"></label>
+      <label>Ghi chú đã làm<input type="text" maxlength="2000" value="${esc(t.note)}" data-f="note" placeholder="Đã làm đến đâu..."></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" data-f="help" ${t.help?"checked":""}> Cần hỗ trợ</label>
+    </div>
+    <div style="margin-top:8px;text-align:right"><button class="danger" data-del>Xóa việc</button></div>
+  </div>`;
+}
+
+function renderList(){
+  renderLater = false;
+  const isM = isManager();
+  if(!tasks.length){ $("list").innerHTML = `<div class="card meta">Chưa có việc nào.</div>`; return; }
+  const groups = isM ? staff.filter(s=>s.role==="staff") : [me];
+  $("list").innerHTML = groups.map(s=>{
+    const items = tasks.filter(t=>t.owner===s.id);
+    if(isM && !items.length) return "";
+    const head = isM ? `<h2>${esc(s.name)} · ${esc(s.dept)}${s.active?"":" (đã nghỉ)"}</h2>` : `<h2>Việc của tôi</h2>`;
+    return `<div class="person">${head}${items.map(t=>taskHTML(t,isM)).join("")}</div>`;
+  }).join("");
+}
+
+function renderWeek(list){
+  const isM = isManager();
+  const open = list.filter(t=>t.status!=="done");
+  const days = [];
+  for(let i=0;i<7;i++){ const d = new Date(); d.setDate(d.getDate()+i); days.push(fmtDate(d)); }
+  const rows = days.map(day=>{
+    const items = open.filter(t=>t.deadline===day);
+    const body = items.length
+      ? items.map(t=>`<div class="meta">• ${esc(t.title)}${isM?" ("+esc(person(t.owner)?.name)+")":""}</div>`).join("")
+      : `<div class="meta">Không có việc đến hạn</div>`;
+    return `<div style="margin-bottom:8px"><strong>${day}${day===today()?" (hôm nay)":""}</strong>${body}</div>`;
+  }).join("");
+  $("weekBox").classList.remove("hidden");
+  $("weekBox").innerHTML = `<h2 style="font-size:15px;margin:0 0 8px">Lịch 7 ngày tới${isM?"":" của tôi"}</h2>${rows}<div class="meta">Quá hạn: ${open.filter(isOver).length} · Chưa có hạn: ${open.filter(t=>!t.deadline).length}</div>`;
+}
+
+// ---- Hiệu quả (chỉ quản lý) ------------------------------------------------
+function fmtHours(h){
+  if(h===null) return "—";
+  if(h<1) return "Dưới 1 giờ";
+  return h<48 ? Math.round(h)+" giờ" : (h/24).toFixed(1).replace(".",",")+" ngày";
+}
+function ratio(a,b){ return b ? `${a}/${b} (${Math.round(a/b*100)}%)` : "—"; }
+
+async function loadEff(){
+  $("effErr").textContent = "";
+  $("effBtn").disabled = true;
+  try{
+    const d = await api("?view=efficiency&days="+$("effDays").value);
+    if(!isManager()) return;
+    const byId = new Map(d.rows.map(r=>[r.id,r]));
+    const rows = staff.filter(s=>byId.has(s.id)).map(s=>{
+      const r = byId.get(s.id);
+      return `<tr>
+        <td><b>${esc(s.name)}</b><span class="meta">${esc(s.dept)}</span></td>
+        <td><b>${ratio(r.onTime,r.judged)}</b></td>
+        <td><b>${fmtHours(r.startHours)}</b></td>
+        <td><b>${ratio(r.helpEarly,r.helpTotal)}</b><span class="meta">Trễ mà không báo: ${r.lateSilent}</span></td>
+        <td><b>${r.updateDays} ngày</b><span class="meta">Im trên 3 ngày: ${r.stale}/${r.open} việc mở</span></td>
+        <td><b>${r.selfAssigned}/${r.created}</b><span class="meta">Đã xóa: ${r.deleted}</span></td>
+      </tr>`;
+    }).join("");
+    $("eff").innerHTML = `<table>
+      <thead><tr><th>Nhân viên</th><th>Đúng hạn</th><th>Thời gian bắt đầu</th><th>Báo vướng sớm</th><th>Cập nhật đều</th><th>Việc tự lập</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <p class="meta">Đúng hạn: trên số việc có hạn đã xong trong kỳ và việc đang quá hạn. Thời gian bắt đầu: trung vị từ lúc tạo việc đến lúc bắt tay làm. Báo vướng sớm: bật "Cần hỗ trợ" trước ngày hạn. Cập nhật đều: số ngày trong kỳ có tự cập nhật. Dấu "—" là chưa có dữ liệu.</p>`;
+  }catch(e){
+    if(e.status===401) onError(e); else $("effErr").textContent = e.message;
+  }finally{ $("effBtn").disabled = false; }
+}
+
+// ---- Sự kiện ---------------------------------------------------------------
+$("list").addEventListener("change", e=>{
+  const el = e.target;
+  const row = el.closest("[data-id]");
+  if(!row || !el.dataset.f) return;
+  const f = el.dataset.f;
+  // Chọn xong thì nhả ô ra để thẻ việc được vẽ lại ngay (nhãn, màu viền).
+  if(f==="status" || f==="help") el.blur();
+  update(row.dataset.id, f, f==="help" ? el.checked : f==="progress" ? Number(el.value) : el.value);
+});
+$("list").addEventListener("input", e=>{
+  if(e.target.dataset.f==="progress") e.target.closest("label").querySelector("[data-pv]").textContent = e.target.value;
+});
+
+/** Bấm 2 lần trong 4 giây mới thực hiện. Trả về true ở lần bấm thứ hai. */
+function confirmTwice(btn, askText, normalText){
+  const reset = ()=>{ btn.dataset.armed=""; btn.textContent = normalText; };
+  if(btn.dataset.armed==="1"){ clearTimeout(btn._t); reset(); return true; }
+  btn.dataset.armed = "1";
+  btn.textContent = askText;
+  btn._t = setTimeout(()=>{ reset(); renderSoon(); }, 4000);
+  return false;
+}
+
+$("list").addEventListener("click", e=>{
+  const btn = e.target.closest("[data-del]");
+  if(!btn || !confirmTwice(btn, "Bấm lại để xóa", "Xóa việc")) return;
+  const id = btn.closest("[data-id]").dataset.id;
+  btn.blur();
+  tasks = tasks.filter(x=>x.id!==id);
+  softRender();
+  send({action:"delete", payload:{id}}).then(()=>{ if(me) setMode(MODE_OK); }).catch(writeFailed);
+});
+
+$("loginBtn").onclick = login;
+$("code").addEventListener("keydown", e=>{ if(e.key==="Enter") login(); });
+$("logout").onclick = logout;
+$("effBtn").onclick = loadEff;
+
+$("addBtn").onclick = async ()=>{
+  const title = $("nTitle").value.trim();
+  if(!title){ $("addErr").textContent = "Nhập nội dung việc."; return; }
+  $("addErr").textContent = "";
+  $("addBtn").disabled = true;
+  try{
+    const d = await send({action:"create", payload:{
+      title, owner:$("nOwner").value, deadline:$("nDeadline").value, priority:$("nPriority").value
+    }});
+    if(me){ tasks.push(d.task); $("nTitle").value = ""; softRender(); }
+  }catch(e){
+    if(e.status===401) onError(e); else $("addErr").textContent = "Chưa lưu được: "+e.message;
+  }
+  $("addBtn").disabled = false;
+};
+
+$("codeBtn").onclick = async ()=>{
+  const s = person($("codeStaff").value);
+  if(!s) return;
+  $("codeErr").textContent = "";
+  if(!confirmTwice($("codeBtn"), "Bấm lại để cấp (mã cũ hết dùng được)", "Cấp mã mới")) return;
+  try{
+    const d = await api("", {action:"issue_code", payload:{id:s.id}});
+    if(me) $("codeOut").innerHTML = `Mã mới của ${esc(s.name)}: <code>${esc(d.code)}</code><br>Chép lại ngay, mã này không xem lại được.`;
+  }catch(e){ if(e.status===401) onError(e); else $("codeErr").textContent = e.message; }
+};
+$("codeStaff").onchange = ()=>{ $("codeOut").innerHTML = ""; };
+
+$("reportBtn").onclick = ()=>{
+  const lines = [`BÁO CÁO GIAO VIỆC — ${today()}`, ""];
+  staff.filter(s=>s.role==="staff").forEach(s=>{
+    const items = tasks.filter(t=>t.owner===s.id);
+    if(!s.active && !items.length) return;
+    lines.push(`${s.name} (${s.dept}):`);
+    if(!items.length) lines.push("  - Chưa có việc");
+    items.forEach(t=>{
+      lines.push(`  - ${t.title} | ${STATUS[t.status]} | ${t.progress}% | hạn ${t.deadline||"—"}${isOver(t)?" | QUÁ HẠN":""}${t.help?" | CẦN HỖ TRỢ":""}${t.note?" | "+t.note:""}`);
+    });
+    lines.push("");
+  });
+  $("report").textContent = lines.join("\n");
+  $("report").classList.remove("hidden");
+  $("copyBtn").classList.remove("hidden");
+  $("copyBtn").textContent = "Sao chép";
+};
+$("copyBtn").onclick = ()=>{
+  navigator.clipboard?.writeText($("report").textContent).then(()=>{ $("copyBtn").textContent="Đã chép"; }).catch(()=>{});
+};
+
+setInterval(()=>{ if(!document.hidden) refresh(); }, REFRESH_MS);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) refresh(); });
+
+start().catch(e=>showLogin(e.status===401 ? "" : e.message));

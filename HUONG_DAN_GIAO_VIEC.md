@@ -1,0 +1,73 @@
+# Hướng dẫn dùng module "Bảng giao việc" — Việt Pháp
+
+Trang `/giao-viec` trong cùng app khảo sát, chung Supabase/Vercel, không cần
+thêm biến môi trường. Nhân viên vào bằng **mã cá nhân**, không cần email.
+
+## Bước 1 — Chạy SQL (làm TRƯỚC khi đưa code lên)
+
+1. Supabase (project `vietphap-khaosat2`) > **SQL Editor > New query**.
+2. Dán toàn bộ `supabase/schema_giao_viec.sql`, bấm **Run**.
+3. Kết quả hiện ra là **mã đăng nhập của từng người. Chép lại ngay**: mã chỉ
+   hiện 1 lần. Gửi riêng cho từng người, không gửi vào nhóm chung.
+
+## Bước 2 — Đưa code lên
+
+Merge vào nhánh chính, Vercel tự build. Mở `<link-app>/giao-viec`.
+
+## Quyền
+
+| | Nhân viên | Quản lý |
+|---|---|---|
+| Xem việc | Của mình | Tất cả |
+| Thêm việc | Cho chính mình | Cho mọi nhân viên |
+| Sửa trạng thái, tiến độ, ghi chú, cần hỗ trợ; xóa | Việc của mình | Mọi việc |
+| Báo cáo tuần, Hiệu quả, cấp lại mã | Không | Có |
+
+- Đăng nhập giữ 7 ngày trên máy đó. Máy dùng chung: bấm **Thoát**.
+- Sai mã 20 lần trong 15 phút từ cùng một mạng thì tạm khóa đăng nhập mạng đó.
+- Màn hình tự cập nhật mỗi 30 giây.
+
+## Việc quản trị hay gặp
+
+- **Nhân viên quên mã:** mục "Cấp lại mã đăng nhập" trên trang quản lý. Mã cũ
+  và mọi máy đang đăng nhập bằng mã cũ hết hiệu lực ngay.
+- Các việc sau chạy trong SQL Editor:
+
+```sql
+-- Quản lý quên mã
+select staff_issue_code(id) from staff where name = 'Chị Rose';
+
+-- Sửa bộ phận
+update staff set dept = 'Nội' where name = 'Nội - Mỹ Lệ';
+
+-- Thêm người, rồi cấp mã bằng nút trên trang
+insert into staff (name, dept) values ('Tên', 'Bộ phận');
+
+-- Nghỉ việc (giữ lại lịch sử việc, không đăng nhập được nữa)
+update staff set active = false where name = 'Tên';
+
+-- Nhật ký: ai đổi gì, lúc nào
+select e.at at time zone 'Asia/Ho_Chi_Minh' as luc, s.name, t.title, e.field, e.old_value, e.new_value
+from task_events e join staff s on s.id = e.actor join tasks t on t.id = e.task_id
+order by e.id desc limit 100;
+```
+
+## Cách tính màn hình "Hiệu quả"
+
+- **Đúng hạn:** việc xong không muộn hơn ngày hạn, trên tổng việc có hạn đã
+  xong trong kỳ cộng việc đang quá hạn.
+- **Thời gian bắt đầu:** trung vị từ lúc tạo việc đến lần đầu rời "Chưa làm"
+  hoặc có tiến độ.
+- **Báo vướng sớm:** bật "Cần hỗ trợ" trước ngày hạn, trên tổng việc có hạn đã
+  bật. "Trễ mà không báo" là việc trễ chưa từng bật.
+- **Cập nhật đều:** số ngày trong kỳ có tự cập nhật; "Im trên 3 ngày" là việc
+  còn mở mà người đó không động đến quá 3 ngày.
+- **Việc tự lập:** việc tự thêm trên tổng việc tạo trong kỳ. "Đã xóa" để biết
+  có việc bị xóa khỏi các chỉ số trên.
+
+## Cho người bảo trì
+
+- API: `api/giao-viec.js`, là function thứ 12, **chạm trần gói Vercel Hobby**.
+  Module sau phải gộp vào file có sẵn.
+- Trình duyệt không đọc được bảng nào: RLS bật, không có policy, đã thu hồi
+  quyền của `anon`/`authenticated`. Lọc theo `owner` nằm trong API.
