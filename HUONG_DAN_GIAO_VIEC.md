@@ -34,6 +34,15 @@ Merge vào nhánh chính, Vercel tự build. Mở `<link-app>/giao-viec`.
 - Mã 2 số tiện nhưng dễ đoán: không ghi thông tin bệnh nhân vào nội dung việc.
 - Màn hình tự cập nhật mỗi 30 giây.
 
+## Đọc màn hình
+
+- Mỗi việc một dòng: trạng thái, hạn, tiến độ. **Bấm vào dòng** để mở yêu cầu
+  chi tiết, ghi chú, hạn chót, gắn nhân sự, xóa.
+- Việc của mình xếp theo độ gấp: cần xử lý gấp, quá hạn, hôm nay, 7 ngày tới,
+  sau đó. Việc đã xong gập lại cuối danh sách.
+- Bấm một ngày trên dải 7 ngày để xem tên các việc đến hạn (chỉ máy tính).
+- Chỉ quản lý sửa được hạn chót.
+
 ## Việc của quản lý và gắn nhân sự
 
 Trang quản lý có 2 thẻ: **Việc của tôi** và **Việc nhân viên**.
@@ -62,7 +71,7 @@ Trang quản lý có 2 thẻ: **Việc của tôi** và **Việc nhân viên**.
 
 ## Việc quản trị hay gặp
 
-Trên trang quản lý, bấm **Thêm / quản lý nhân viên** ở đầu trang:
+Trên trang quản lý, bấm **Báo cáo · Hiệu quả · Nhân viên** ở thẻ Việc nhân viên:
 
 - **Thêm nhân viên:** nhập tên và bộ phận, bấm "Thêm nhân viên". Mã hiện ra
   một lần, lấy theo tên gọi: "Nguyễn Thị Hoa" có mã dạng HOA88.
