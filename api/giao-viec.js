@@ -12,7 +12,7 @@ const COOKIE = 'gv_session';
 const SESSION_DAYS = 7;
 const STATUSES = ['todo', 'doing', 'wait', 'done'];
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const TASK_COLS = 'id, title, owner, deadline, priority, status, progress, note, help, self_assigned, started, completed, created, updated, detail, urged_at, urge_ack_at';
+const TASK_COLS = 'id, title, owner, deadline, priority, status, progress, note, help, self_assigned, started, completed, created, updated, detail, urged_at, urge_ack_at, parent_id';
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -66,6 +66,30 @@ async function login(db, req, res, payload) {
   return { ok: true };
 }
 
+/** Tiến độ việc chính: trung bình các phần đã giao; đã chốt xong thì 100. */
+function parentProgress(parent, parts) {
+  if (parent.status === 'done') return 100;
+  return Math.round(parts.reduce((sum, p) => sum + p.progress, 0) / parts.length);
+}
+
+/** Cho nhân viên biết phần của mình thuộc việc nào và tiến độ chung — chỉ 2 thông
+ * tin đó, không kèm ghi chú của quản lý hay phần việc của người khác. */
+async function addParentInfo(db, tasks) {
+  const ids = [...new Set(tasks.map((t) => t.parent_id).filter(Boolean))];
+  const info = new Map();
+  for (let i = 0; i < ids.length; i += 100) { // chia nhỏ để URL không quá dài
+    const chunk = ids.slice(i, i + 100);
+    const [parents, parts] = await Promise.all([
+      db.from('tasks').select('id, title, status').in('id', chunk).then(must),
+      fetchAll(() => db.from('tasks').select('parent_id, progress').in('parent_id', chunk).eq('deleted', false).order('id')),
+    ]);
+    for (const p of parents) {
+      info.set(p.id, { title: p.title, progress: parentProgress(p, parts.filter((x) => x.parent_id === p.id)) });
+    }
+  }
+  return tasks.map((t) => (t.parent_id ? { ...t, parent: info.get(t.parent_id) } : t));
+}
+
 async function listData(db, me) {
   const isM = me.role === 'manager';
   let staffQ = db.from('staff').select('id, name, dept, role, active').order('sort').order('name');
@@ -77,7 +101,7 @@ async function listData(db, me) {
       return isM ? q : q.eq('owner', me.id);
     }),
   ]);
-  return { me, staff, tasks };
+  return { me, staff, tasks: isM ? tasks : await addParentInfo(db, tasks) };
 }
 
 async function createTask(db, me, p) {
@@ -88,14 +112,22 @@ async function createTask(db, me, p) {
   const detail = String(p.detail || '').trim();
   if (detail.length > 4000) throw new HttpError(400, 'Yêu cầu chi tiết tối đa 4000 ký tự.');
   let owner = me.id; // nhân viên luôn chỉ thêm được việc cho chính mình
-  if (me.role === 'manager') {
+  let parent_id = null;
+  if (me.role === 'manager' && p.parent_id) {
+    const parent = UUID_RE.test(p.parent_id)
+      && must(await db.from('tasks').select('id').eq('id', p.parent_id).eq('owner', me.id).eq('deleted', false).neq('status', 'done').maybeSingle());
+    if (!parent) throw new HttpError(400, 'Việc chính không còn, hoặc đã xong nên không gắn thêm người được.');
+    parent_id = parent.id;
+  }
+  // Quản lý: giao cho nhân viên, hoặc tự lập việc của mình (không gắn vào việc khác).
+  if (me.role === 'manager' && (parent_id || p.owner !== me.id)) {
     owner = p.owner;
     const target = UUID_RE.test(owner || '')
       && must(await db.from('staff').select('id').eq('id', owner).eq('role', 'staff').eq('active', true).maybeSingle());
     if (!target) throw new HttpError(400, 'Chọn người được giao việc.');
   }
   return must(await db.from('tasks').insert({
-    title, detail, owner, deadline,
+    title, detail, owner, deadline, parent_id,
     priority: p.priority === 'high' ? 'high' : 'normal',
     self_assigned: owner === me.id,
     updated_by: me.id,
@@ -121,11 +153,20 @@ async function writeTask(db, me, id, patch, filter = (q) => q) {
   return row;
 }
 
+async function deleteTask(db, me, id) {
+  if (UUID_RE.test(id || '') && me.role === 'manager') {
+    const parts = must(await db.from('tasks').select('id').eq('parent_id', id).eq('deleted', false).limit(1));
+    if (parts.length) throw new HttpError(400, 'Việc này còn người đang gắn. Gỡ hết người rồi mới xóa.');
+  }
+  await writeTask(db, me, id, { deleted: true });
+  return { ok: true };
+}
+
 /** Quản lý nhắc gấp / bỏ nhắc. Nhắc lại thì nhân viên phải xác nhận lại. */
 function urgeTask(db, me, p) {
   if (me.role !== 'manager') throw new HttpError(403, 'Chỉ quản lý được nhắc gấp.');
   const urged_at = p.on === false ? null : new Date().toISOString();
-  return writeTask(db, me, p.id, { urged_at, urge_ack_at: null }, (q) => q.neq('status', 'done'));
+  return writeTask(db, me, p.id, { urged_at, urge_ack_at: null }, (q) => q.neq('status', 'done').neq('owner', me.id));
 }
 
 /** Nhân viên xác nhận đã nhận nhắc gấp (chỉ chính người được giao). */
@@ -233,7 +274,7 @@ module.exports = async (req, res) => {
     else if (action === 'update') out = { task: await writeTask(db, me, p.id, validPatch(me, p.field, p.value)) };
     else if (action === 'urge') out = { task: await urgeTask(db, me, p) };
     else if (action === 'ack') out = { task: await ackUrge(db, me, p) };
-    else if (action === 'delete') { await writeTask(db, me, p.id, { deleted: true }); out = { ok: true }; }
+    else if (action === 'delete') out = await deleteTask(db, me, p.id);
     else if (Object.hasOwn(STAFF_ACTIONS, action)) {
       if (me.role !== 'manager') throw new HttpError(403, 'Chỉ quản lý được dùng chức năng này.');
       out = await STAFF_ACTIONS[action](db, p);

@@ -94,6 +94,9 @@ end $$;
 alter table tasks add column if not exists detail text not null default '' check (length(detail) <= 4000);
 alter table tasks add column if not exists urged_at timestamptz;     -- quản lý bấm "Nhắc gấp"
 alter table tasks add column if not exists urge_ack_at timestamptz;  -- nhân viên bấm "Đã nhận"
+-- Phần việc của nhân viên gắn vào 1 việc chính của quản lý (null = việc độc lập).
+alter table tasks add column if not exists parent_id uuid references tasks(id);
+create index if not exists tasks_parent_idx on tasks (parent_id) where parent_id is not null and not deleted;
 
 alter table staff                enable row level security;
 alter table tasks                enable row level security;
