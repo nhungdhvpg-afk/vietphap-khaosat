@@ -77,10 +77,30 @@
   // cần CẢ 2) đã khớp đúng 100/100 trường hợp trong sheet "Trung gio XBBH"
   // chị tự đối soát tay làm mẫu.
   const CONTINUOUS_PERFORMER_CODES = new Set(['XBBH', 'CN', 'GH']);
+
+  // Tiếng Việt có 2 CÁCH ĐÁNH DẤU THANH ĐIỆU khác nhau cho các nguyên âm đôi
+  // "oa/oe/uy" — VD "Thuỷ châm" (dấu trên y) và "Thủy châm" (dấu trên u) là
+  // Y HỆT 1 TỪ, chỉ khác kiểu gõ dấu cũ/mới, HIS có thể xuất ra kiểu nào
+  // cũng được (đã gặp thực tế: "Thuỷ châm điều trị..." bị rơi vào "chưa
+  // nhận diện được" dù rõ ràng là Thủy châm). Quy hết về 1 kiểu (dấu trên
+  // nguyên âm thứ 2 cho oa/oe, trên u cho uy — khớp đúng kiểu đang dùng
+  // trong METHOD_KEYWORD_MAP) TRƯỚC KHI so khớp từ khoá, để không bao giờ
+  // bỏ sót chỉ vì khác kiểu đánh dấu.
+  const VI_TONE_ALIASES = [
+    ['oà', 'òa'], ['oá', 'óa'], ['oả', 'ỏa'], ['oã', 'õa'], ['oạ', 'ọa'],
+    ['oè', 'òe'], ['oé', 'óe'], ['oẻ', 'ỏe'], ['oẽ', 'õe'], ['oẹ', 'ọe'],
+    ['uỷ', 'ủy'], ['uý', 'úy'], ['uỳ', 'ùy'], ['uỹ', 'ũy'], ['uỵ', 'ụy'],
+  ];
+  function normalizeViTone(s) {
+    let out = s;
+    for (const [altForm, canonicalForm] of VI_TONE_ALIASES) out = out.split(altForm).join(canonicalForm);
+    return out;
+  }
+
   function mapMethodToCode(text) {
-    const t = String(text || '').trim().toLowerCase();
+    const t = normalizeViTone(String(text || '').trim().toLowerCase());
     for (const [keyword, code, mode] of METHOD_KEYWORD_MAP) {
-      const kw = keyword.toLowerCase();
+      const kw = normalizeViTone(keyword.toLowerCase());
       const matched = mode === 'startsWith' ? t.startsWith(kw) : t.includes(kw);
       if (matched) return code;
     }
