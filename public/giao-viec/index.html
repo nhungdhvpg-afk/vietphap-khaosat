@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bảng giao việc Việt Pháp</title>
+<style>
+:root{--red:#b3262e;--ink:#1f2328;--mute:#6b7280;--line:#e5e7eb;--bg:#f7f7f8;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+header{background:var(--red);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+header h1{font-size:17px;margin:0}
+header .mode{font-size:12px;opacity:.85;width:100%}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}
+.stat b{display:block;font-size:22px}
+.stat span{color:var(--mute);font-size:13px}
+input,select,textarea,button{font:inherit;padding:8px 10px;border:1px solid #cfd3da;border-radius:7px;background:#fff}
+button{cursor:pointer}
+button.primary{background:var(--red);color:#fff;border-color:var(--red)}
+button.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
+button.danger{color:var(--bad);border-color:#f3c3c3}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.person{margin-top:18px}
+.person h2{font-size:15px;margin:0 0 8px;color:var(--red)}
+.task{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px;background:#fff}
+.task.over{border-left:4px solid var(--bad)}
+.task.help{border-left:4px solid var(--warn)}
+.task.done{opacity:.65}
+.task .top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.task .title{font-weight:600}
+.meta{color:var(--mute);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:8px}
+.grid label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#f1f5f9}
+.tag.over{background:#fee2e2;color:var(--bad)}
+.tag.help{background:#fef3c7;color:var(--warn)}
+.err{color:var(--bad);font-size:14px;min-height:18px}
+#login{max-width:360px;margin:60px auto}
+#login h2{margin-top:0}
+.hidden{display:none!important}
+pre{white-space:pre-wrap;background:#f9fafb;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;max-height:320px;overflow:auto}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top;min-width:110px}
+th{font-size:12px;color:var(--mute);font-weight:600}
+td b{display:block}
+code{font-size:18px;font-weight:700;letter-spacing:1px}
+</style>
+</head>
+<body>
+
+<div id="login" class="card hidden">
+  <h2>Đăng nhập</h2>
+  <p class="meta">Nhập mã truy cập được cấp riêng cho bạn.</p>
+  <div class="row">
+    <input id="code" type="text" placeholder="Tên và 2 số" autocomplete="off">
+    <button class="primary" id="loginBtn">Vào</button>
+  </div>
+  <div class="err" id="loginErr"></div>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <h1 id="whoami"></h1>
+    <button class="ghost" id="logout">Thoát</button>
+    <div class="mode" id="mode">Đang kết nối dữ liệu...</div>
+  </header>
+  <main>
+    <div class="stats">
+      <div class="stat"><b id="sTotal">0</b><span>Tổng việc</span></div>
+      <div class="stat"><b id="sDoing">0</b><span>Đang làm</span></div>
+      <div class="stat"><b id="sOver">0</b><span>Quá hạn</span></div>
+      <div class="stat"><b id="sHelp">0</b><span>Cần hỗ trợ</span></div>
+    </div>
+
+    <div class="card" id="addBox">
+      <h2 id="addTitle" style="font-size:15px;margin:0 0 8px">Giao việc mới</h2>
+      <div class="grid">
+        <label>Nội dung<input id="nTitle" type="text" placeholder="Ví dụ: Đối chiếu hóa đơn tháng 12"></label>
+        <label><span id="ownerLabel">Giao cho</span><select id="nOwner"></select></label>
+        <label>Hạn chót<input id="nDeadline" type="date"></label>
+        <label>Ưu tiên
+          <select id="nPriority">
+            <option value="normal">Bình thường</option>
+            <option value="high">Cao</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="addBtn">Thêm việc</button>
+        <span class="err" id="addErr"></span>
+      </div>
+    </div>
+
+    <div class="card hidden" id="reportBox">
+      <div class="row">
+        <strong>Báo cáo tuần</strong>
+        <button id="reportBtn">Tạo báo cáo</button>
+        <button id="copyBtn" class="hidden">Sao chép</button>
+      </div>
+      <pre id="report" class="hidden"></pre>
+    </div>
+
+    <div class="card hidden" id="effBox">
+      <div class="row">
+        <strong>Hiệu quả</strong>
+        <select id="effDays" aria-label="Kỳ xem">
+          <option value="7">7 ngày qua</option>
+          <option value="30" selected>30 ngày qua</option>
+          <option value="90">90 ngày qua</option>
+        </select>
+        <button id="effBtn">Xem</button>
+        <span class="err" id="effErr"></span>
+      </div>
+      <div id="eff" class="scroll"></div>
+    </div>
+
+    <div class="card hidden" id="codeBox">
+      <div class="row">
+        <strong>Cấp lại mã đăng nhập</strong>
+        <select id="codeStaff" aria-label="Nhân viên"></select>
+        <button id="codeBtn">Cấp mã mới</button>
+        <span class="err" id="codeErr"></span>
+      </div>
+      <div id="codeOut" class="meta"></div>
+    </div>
+
+    <div class="card hidden" id="weekBox"></div>
+    <div id="list"></div>
+  </main>
+</div>
+
+<!-- Đường dẫn tuyệt đối: trang mở được cả ở /giao-viec lẫn /giao-viec/ -->
+<script src="/giao-viec/app.js"></script>
+</body>
+</html>
