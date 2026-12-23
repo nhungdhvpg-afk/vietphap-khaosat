@@ -12,7 +12,7 @@ const COOKIE = 'gv_session';
 const SESSION_DAYS = 7;
 const STATUSES = ['todo', 'doing', 'wait', 'done'];
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const TASK_COLS = 'id, title, owner, deadline, priority, status, progress, note, help, self_assigned, started, completed, created, updated';
+const TASK_COLS = 'id, title, owner, deadline, priority, status, progress, note, help, self_assigned, started, completed, created, updated, detail, urged_at, urge_ack_at';
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -85,6 +85,8 @@ async function createTask(db, me, p) {
   if (!title || title.length > 500) throw new HttpError(400, 'Nhập nội dung việc (tối đa 500 ký tự).');
   const deadline = p.deadline || null;
   if (deadline && (!/^\d{4}-\d{2}-\d{2}$/.test(deadline) || Number.isNaN(Date.parse(deadline)))) throw new HttpError(400, 'Hạn chót không hợp lệ.');
+  const detail = String(p.detail || '').trim();
+  if (detail.length > 4000) throw new HttpError(400, 'Yêu cầu chi tiết tối đa 4000 ký tự.');
   let owner = me.id; // nhân viên luôn chỉ thêm được việc cho chính mình
   if (me.role === 'manager') {
     owner = p.owner;
@@ -93,14 +95,16 @@ async function createTask(db, me, p) {
     if (!target) throw new HttpError(400, 'Chọn người được giao việc.');
   }
   return must(await db.from('tasks').insert({
-    title, owner, deadline,
+    title, detail, owner, deadline,
     priority: p.priority === 'high' ? 'high' : 'normal',
     self_assigned: owner === me.id,
     updated_by: me.id,
   }).select(TASK_COLS).single());
 }
 
-function validPatch(field, value) {
+function validPatch(me, field, value) {
+  // Yêu cầu chi tiết là chỉ đạo của quản lý: nhân viên chỉ đọc.
+  if (field === 'detail' && me.role === 'manager' && typeof value === 'string' && value.length <= 4000) return { detail: value.trim() };
   if (field === 'status' && STATUSES.includes(value)) return { status: value };
   if (field === 'progress' && Number.isInteger(value) && value >= 0 && value <= 100) return { progress: value };
   if (field === 'note' && typeof value === 'string' && value.length <= 2000) return { note: value };
@@ -108,13 +112,26 @@ function validPatch(field, value) {
   throw new HttpError(400, 'Dữ liệu cập nhật không hợp lệ.');
 }
 
-async function writeTask(db, me, id, patch) {
+async function writeTask(db, me, id, patch, filter = (q) => q) {
   if (!UUID_RE.test(id || '')) throw new HttpError(400, 'Thiếu mã việc.');
   let q = db.from('tasks').update({ ...patch, updated_by: me.id }).eq('id', id).eq('deleted', false);
   if (me.role !== 'manager') q = q.eq('owner', me.id);
-  const row = must(await q.select(TASK_COLS).maybeSingle());
-  if (!row) throw new HttpError(404, 'Không tìm thấy việc này, có thể đã bị xóa.');
+  const row = must(await filter(q).select(TASK_COLS).maybeSingle());
+  if (!row) throw new HttpError(404, 'Không tìm thấy việc này, có thể đã xong hoặc bị xóa.');
   return row;
+}
+
+/** Quản lý nhắc gấp / bỏ nhắc. Nhắc lại thì nhân viên phải xác nhận lại. */
+function urgeTask(db, me, p) {
+  if (me.role !== 'manager') throw new HttpError(403, 'Chỉ quản lý được nhắc gấp.');
+  const urged_at = p.on === false ? null : new Date().toISOString();
+  return writeTask(db, me, p.id, { urged_at, urge_ack_at: null }, (q) => q.neq('status', 'done'));
+}
+
+/** Nhân viên xác nhận đã nhận nhắc gấp (chỉ chính người được giao). */
+function ackUrge(db, me, p) {
+  return writeTask(db, me, p.id, { urge_ack_at: new Date().toISOString() },
+    (q) => q.eq('owner', me.id).not('urged_at', 'is', null).is('urge_ack_at', null));
 }
 
 async function efficiency(db, me, rawDays) {
@@ -125,7 +142,7 @@ async function efficiency(db, me, rawDays) {
     db.from('staff').select('id, role').eq('active', true).then(must),
     fetchAll(() => db.from('tasks').select(`${TASK_COLS}, deleted, deleted_at`).order('id')),
     fetchAll(() => db.from('task_events').select('task_id, at').eq('field', 'help').eq('new_value', 'true').order('id')),
-    fetchAll(() => db.from('task_events').select('task_id, actor, at').gte('at', from).order('id')),
+    fetchAll(() => db.from('task_events').select('task_id, actor, at').neq('field', 'urge_ack_at').gte('at', from).order('id')),
   ]);
   return { days, rows: tinhHieuQua({ staff, tasks, helpEvents, events, days }) };
 }
@@ -213,7 +230,9 @@ module.exports = async (req, res) => {
       setCookie(res, '', 0);
       out = { ok: true };
     } else if (action === 'create') out = { task: await createTask(db, me, p) };
-    else if (action === 'update') out = { task: await writeTask(db, me, p.id, validPatch(p.field, p.value)) };
+    else if (action === 'update') out = { task: await writeTask(db, me, p.id, validPatch(me, p.field, p.value)) };
+    else if (action === 'urge') out = { task: await urgeTask(db, me, p) };
+    else if (action === 'ack') out = { task: await ackUrge(db, me, p) };
     else if (action === 'delete') { await writeTask(db, me, p.id, { deleted: true }); out = { ok: true }; }
     else if (Object.hasOwn(STAFF_ACTIONS, action)) {
       if (me.role !== 'manager') throw new HttpError(403, 'Chỉ quản lý được dùng chức năng này.');

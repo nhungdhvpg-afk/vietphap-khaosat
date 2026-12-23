@@ -19,6 +19,8 @@ const esc = s => String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;","
 const fmtDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const today = () => fmtDate(new Date());
 const isOver = t => t.deadline && t.deadline < today() && t.status !== "done";
+const isUrgent = t => !!t.urged_at && t.status !== "done";
+const PAGE_TITLE = document.title;
 const person = id => staff.find(s=>s.id===id);
 const isManager = () => !!me && me.role==="manager";
 function setMode(text){ $("mode").textContent = text; }
@@ -43,7 +45,8 @@ async function api(query, body){
 function showLogin(msg){
   me = null; staff = []; tasks = [];
   // Xóa dữ liệu của người trước khỏi trang (máy dùng chung).
-  ["list","weekBox","eff","report","codeOut","staffList"].forEach(id=>{ $(id).innerHTML = ""; });
+  document.title = PAGE_TITLE;
+  ["list","urgentBox","weekBox","eff","report","codeOut","staffList"].forEach(id=>{ $(id).innerHTML = ""; });
   $("report").classList.add("hidden");
   $("copyBtn").classList.add("hidden");
   $("app").classList.add("hidden");
@@ -175,7 +178,7 @@ function shown(){
 }
 function softRender(){
   if(!me) return;
-  stats(shown()); renderWeek(shown());
+  renderUrgent(); stats(shown()); renderWeek(shown());
   renderLater = true;
   renderSoon();
 }
@@ -185,8 +188,27 @@ function renderSoon(){
   clearTimeout(renderTimer);
   renderTimer = setTimeout(()=>{ if(renderLater && me && !busy()) renderList(); }, 300);
 }
-function render(){ stats(shown()); renderWeek(shown()); renderList(); }
+function render(){ renderUrgent(); stats(shown()); renderWeek(shown()); renderList(); }
 $("list").addEventListener("focusout", renderSoon);
+
+/** Báo đỏ đầu trang cho nhân viên: các việc bị nhắc gấp chưa bấm "Đã nhận". */
+function renderUrgent(){
+  const list = isManager() ? [] : tasks.filter(t=>isUrgent(t) && !t.urge_ack_at);
+  document.title = (list.length ? `(${list.length}) VIỆC GẤP · ` : "") + PAGE_TITLE;
+  $("urgentBox").classList.toggle("hidden", !list.length);
+  const html = !list.length ? "" : `<h2>CẦN XỬ LÝ GẤP: ${list.length} việc</h2>` + list.map(t=>`<div class="item" data-uid="${esc(t.id)}">
+    <div class="title"><strong>${esc(t.title)}</strong></div>
+    <div class="meta">Hạn: ${esc(t.deadline||"—")} · Quản lý nhắc lúc ${fmtTime(t.urged_at)}</div>
+    ${t.detail?`<div class="detail"><b>Yêu cầu chi tiết</b>${esc(t.detail)}</div>`:""}
+    <button class="urgent" data-ack style="margin-top:8px">Đã nhận, xử lý ngay</button>
+  </div>`).join("");
+  // Chỉ thay khi khác, để cú bấm không rơi vào nút vừa bị vẽ lại.
+  if($("urgentBox")._html!==html || !$("urgentBox").innerHTML){ $("urgentBox")._html = html; $("urgentBox").innerHTML = html; }
+}
+function fmtTime(iso){
+  const d = new Date(iso), p = n=>String(n).padStart(2,"0");
+  return `${p(d.getHours())}:${p(d.getMinutes())} ngày ${p(d.getDate())}/${p(d.getMonth()+1)}`;
+}
 
 function stats(list){
   $("sTotal").textContent = list.length;
@@ -196,26 +218,36 @@ function stats(list){
 }
 
 function taskHTML(t, isM){
-  const cls = ["task", isOver(t)?"over":"", t.help?"help":"", t.status==="done"?"done":""].join(" ");
+  const urgent = isUrgent(t);
+  const cls = ["task", isOver(t)?"over":"", t.help?"help":"", t.status==="done"?"done":"", urgent?"urgent":""].join(" ");
   const opts = Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${t.status===k?"selected":""}>${v}</option>`).join("");
   return `<div class="${cls}" data-id="${esc(t.id)}">
     <div class="top">
       <div>
         <div class="title">${esc(t.title)}</div>
         <div class="meta">${isM?"Giao cho: "+esc(person(t.owner)?.name)+" · ":""}Hạn: ${esc(t.deadline||"—")} ${t.priority==="high"?"· Ưu tiên cao":""}${isM && t.self_assigned?" · Tự lập":""}</div>
+        ${urgent?`<div class="meta">Nhắc gấp lúc ${fmtTime(t.urged_at)} · ${t.urge_ack_at?"Đã nhận lúc "+fmtTime(t.urge_ack_at):"<strong>Chưa xác nhận</strong>"}</div>`:""}
       </div>
       <div>
+        ${urgent?'<span class="tag urgent">GẤP</span> ':""}
         ${isOver(t)?'<span class="tag over">Quá hạn</span> ':""}
         ${t.help?'<span class="tag help">Cần hỗ trợ</span>':""}
       </div>
     </div>
+    ${isM
+      ? `<label class="field">Yêu cầu chi tiết<textarea rows="2" maxlength="4000" data-f="detail" placeholder="Chỉ đạo cụ thể cho việc này...">${esc(t.detail)}</textarea></label>`
+      : t.detail ? `<div class="detail"><b>Yêu cầu chi tiết</b>${esc(t.detail)}</div>` : ""}
     <div class="grid">
       <label>Trạng thái<select data-f="status">${opts}</select></label>
       <label><span>Tiến độ: <span data-pv>${t.progress}</span>%</span><input type="range" min="0" max="100" step="5" value="${t.progress}" data-f="progress"></label>
       <label>Ghi chú đã làm<input type="text" maxlength="2000" value="${esc(t.note)}" data-f="note" placeholder="Đã làm đến đâu..."></label>
       <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" data-f="help" ${t.help?"checked":""}> Cần hỗ trợ</label>
     </div>
-    <div style="margin-top:8px;text-align:right"><button class="danger" data-del>Xóa việc</button></div>
+    <div class="row" style="margin-top:8px;justify-content:flex-end">
+      ${isM && t.status!=="done" ? (urgent
+        ? `<button data-copy>Chép tin nhắn Zalo</button><button data-urge="off">Bỏ nhắc</button><button class="urgent" data-urge="on">Nhắc lại</button>`
+        : `<button class="urgent" data-urge="on">Nhắc gấp</button>`) : ""}
+      <button class="danger" data-del>Xóa việc</button></div>
   </div>`;
 }
 
@@ -226,7 +258,7 @@ function renderList(){
   const who = $("viewStaff").value;
   const groups = isM ? staff.filter(s=>s.role==="staff" && (!who || s.id===who)) : [me];
   $("list").innerHTML = groups.map(s=>{
-    const items = tasks.filter(t=>t.owner===s.id);
+    const items = tasks.filter(t=>t.owner===s.id).sort((a,b)=>isUrgent(b)-isUrgent(a));
     if(isM && !items.length && !s.active) return "";
     const head = isM ? `<h2>${esc(s.name)} · ${esc(s.dept)}${s.active?"":" (đã nghỉ)"} · ${items.length} việc</h2>` : `<h2>Việc của tôi</h2>`;
     return `<div class="person">${head}${items.map(t=>taskHTML(t,isM)).join("") || '<div class="meta">Chưa có việc.</div>'}</div>`;
@@ -308,6 +340,41 @@ function confirmTwice(btn, askText, normalText){
   return false;
 }
 
+/** Nhắc gấp / bỏ nhắc / xác nhận đã nhận. */
+function taskAction(action, id, extra){
+  return send({action, payload:{id, ...extra}}).then(d=>{
+    if(!me) return;
+    const i = tasks.findIndex(x=>x.id===id);
+    if(i>=0) tasks[i] = d.task;
+    setMode(MODE_OK);
+    softRender();
+  }).catch(writeFailed);
+}
+$("urgentBox").addEventListener("click", e=>{
+  const btn = e.target.closest("[data-ack]");
+  if(!btn) return;
+  btn.disabled = true;
+  taskAction("ack", btn.closest("[data-uid]").dataset.uid).then(()=>{ btn.disabled = false; });
+});
+function zaloText(t){
+  return [`[VIỆC GẤP] ${person(t.owner)?.name}: ${t.title}`, `Hạn: ${t.deadline||"chưa đặt"}`,
+    t.detail && `Yêu cầu: ${t.detail}`, `Vào xác nhận và cập nhật: ${location.origin}/giao-viec`].filter(Boolean).join("\n");
+}
+$("list").addEventListener("click", e=>{
+  const btn = e.target.closest("[data-urge],[data-copy]");
+  if(!btn) return;
+  const id = btn.closest("[data-id]").dataset.id;
+  if(btn.dataset.urge){
+    btn.disabled = true;
+    btn.blur();
+    taskAction("urge", id, {on:btn.dataset.urge==="on"}).then(()=>{ btn.disabled = false; });
+    return;
+  }
+  const t = tasks.find(x=>x.id===id);
+  Promise.resolve().then(()=>navigator.clipboard.writeText(zaloText(t)))
+    .then(()=>{ btn.textContent = "Đã chép"; }, ()=>setMode("Trình duyệt không cho chép tự động."));
+});
+
 $("list").addEventListener("click", e=>{
   const btn = e.target.closest("[data-del]");
   if(!btn || !confirmTwice(btn, "Bấm lại để xóa", "Xóa việc")) return;
@@ -331,9 +398,9 @@ $("addBtn").onclick = async ()=>{
   $("addBtn").disabled = true;
   try{
     const d = await send({action:"create", payload:{
-      title, owner:$("nOwner").value, deadline:$("nDeadline").value, priority:$("nPriority").value
+      title, detail:$("nDetail").value, owner:$("nOwner").value, deadline:$("nDeadline").value, priority:$("nPriority").value
     }});
-    if(me){ tasks.push(d.task); $("nTitle").value = ""; softRender(); }
+    if(me){ tasks.push(d.task); $("nTitle").value = ""; $("nDetail").value = ""; softRender(); }
   }catch(e){
     if(e.status===401) onError(e); else $("addErr").textContent = "Chưa lưu được: "+e.message;
   }
@@ -426,7 +493,7 @@ $("reportBtn").onclick = ()=>{
     lines.push(`${s.name} (${s.dept}):`);
     if(!items.length) lines.push("  - Chưa có việc");
     items.forEach(t=>{
-      lines.push(`  - ${t.title} | ${STATUS[t.status]} | ${t.progress}% | hạn ${t.deadline||"—"}${isOver(t)?" | QUÁ HẠN":""}${t.help?" | CẦN HỖ TRỢ":""}${t.note?" | "+t.note:""}`);
+      lines.push(`  - ${t.title} | ${STATUS[t.status]} | ${t.progress}% | hạn ${t.deadline||"—"}${isUrgent(t)?" | GẤP":""}${isOver(t)?" | QUÁ HẠN":""}${t.help?" | CẦN HỖ TRỢ":""}${t.note?" | "+t.note:""}`);
     });
     lines.push("");
   });
@@ -439,7 +506,8 @@ $("copyBtn").onclick = ()=>{
   navigator.clipboard?.writeText($("report").textContent).then(()=>{ $("copyBtn").textContent="Đã chép"; }).catch(()=>{});
 };
 
-setInterval(()=>{ if(!document.hidden) refresh(); }, REFRESH_MS);
+// Nhân viên để tab chạy nền vẫn nhận được báo gấp trên tên tab.
+setInterval(()=>{ if(!document.hidden || !isManager()) refresh(); }, REFRESH_MS);
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) refresh(); });
 
 start().catch(e=>showLogin(e.status===401 ? "" : e.message));

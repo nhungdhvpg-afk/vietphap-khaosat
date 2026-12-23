@@ -9,6 +9,8 @@ thêm biến môi trường. Nhân viên vào bằng **mã cá nhân**, không c
 2. Dán toàn bộ `supabase/schema_giao_viec.sql`, bấm **Run**.
    Đã chạy bản trước (mã 8 ký tự) thì chạy lại bản này: mọi người được cấp
    mã mới, việc đã nhập không mất.
+   Khi file có bản mới cũng chạy lại như vậy; ai đã có mã thì mã giữ nguyên
+   (kết quả trống là đúng).
 3. Kết quả hiện ra là **mã đăng nhập của từng người. Chép lại ngay**: mã chỉ
    hiện 1 lần. Gửi riêng cho từng người, không gửi vào nhóm chung.
 
@@ -31,6 +33,18 @@ Merge vào nhánh chính, Vercel tự build. Mở `<link-app>/giao-viec`.
   Sai 20 lần trong 15 phút từ cùng một mạng thì mạng đó chờ 15 phút.
 - Mã 2 số tiện nhưng dễ đoán: không ghi thông tin bệnh nhân vào nội dung việc.
 - Màn hình tự cập nhật mỗi 30 giây.
+
+## Yêu cầu chi tiết và nhắc gấp
+
+- **Yêu cầu chi tiết:** nhập khi giao việc, hoặc sửa sau ngay trong thẻ việc.
+  Nhân viên chỉ đọc.
+- **Nhắc gấp (nút đỏ):** việc chuyển đỏ và lên đầu danh sách; đầu trang của
+  nhân viên hiện khung đỏ cho tới khi bấm "Đã nhận, xử lý ngay". Quản lý thấy
+  giờ nhắc và giờ nhận. "Nhắc lại" thì nhân viên phải xác nhận lại. Việc xong
+  thì tự hết gấp.
+- Báo đỏ hiện trong khoảng 30 giây nếu nhân viên **đang mở trang** (tab chạy
+  nền có thể chậm hơn). Ai không mở trang thì dùng "Chép tin nhắn Zalo" để
+  gửi cho họ.
 
 ## Việc quản trị hay gặp
 

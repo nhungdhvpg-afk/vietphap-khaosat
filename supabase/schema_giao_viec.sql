@@ -90,6 +90,11 @@ begin
   end if;
 end $$;
 
+-- Yêu cầu chi tiết + nhắc gấp (chạy lại file này để nâng cấp, không mất dữ liệu).
+alter table tasks add column if not exists detail text not null default '' check (length(detail) <= 4000);
+alter table tasks add column if not exists urged_at timestamptz;     -- quản lý bấm "Nhắc gấp"
+alter table tasks add column if not exists urge_ack_at timestamptz;  -- nhân viên bấm "Đã nhận"
+
 alter table staff                enable row level security;
 alter table tasks                enable row level security;
 alter table task_events          enable row level security;
@@ -109,6 +114,8 @@ begin
   if new.status = 'done' then
     new.progress := 100;
     new.completed := coalesce(new.completed, now());
+    new.urged_at := null;  -- xong thì hết gấp (lịch sử vẫn ở task_events)
+    new.urge_ack_at := null;
   else
     new.completed := null;  -- mở lại việc đã xong
   end if;
@@ -131,7 +138,7 @@ begin
     return null;
   end if;
   o := to_jsonb(old);
-  foreach f in array array['title','owner','deadline','priority','status','progress','note','help','deleted'] loop
+  foreach f in array array['title','owner','deadline','priority','status','progress','note','help','deleted','detail','urged_at','urge_ack_at'] loop
     if (o -> f) is distinct from (n -> f) then
       insert into task_events (task_id, actor, field, old_value, new_value)
       values (new.id, new.updated_by, f, o ->> f, n ->> f);
@@ -213,9 +220,11 @@ grant execute on function staff_issue_code(uuid) to service_role;
 grant execute on function staff_login(text, text, text, integer) to service_role;
 
 -- ---------------------------------------------------------------------------
--- Danh sách ban đầu
+-- Danh sách ban đầu: chỉ nạp khi bảng còn trống, để chạy lại file không thêm
+-- trùng những người đã được đổi tên trên trang.
 -- ---------------------------------------------------------------------------
-insert into staff (name, dept, role, sort) values
+insert into staff (name, dept, role, sort)
+select * from (values
   ('Chị Rose',       '',                      'manager', 0),
   ('Đồng',           'Kế toán',               'staff',   1),
   ('Hoàng',          'Kế toán',               'staff',   2),
@@ -224,12 +233,15 @@ insert into staff (name, dept, role, sort) values
   ('Nội - Mỹ Lệ',    'Chưa xác nhận',         'staff',   5),
   ('Nhi - Giáp Lệ',  'Chưa xác nhận',         'staff',   6),
   ('Thúy',           'YHCT',                  'staff',   7)
-on conflict (name) do nothing;
+) as v(name, dept, role, sort)
+where not exists (select 1 from staff);
 
 -- Tên ngắn trong mã, cho những tên hiển thị dài. Người khác tự lấy từ name.
 update staff set code_name = v.code_name
 from (values ('Chị Rose', 'ROSE'), ('Nội - Mỹ Lệ', 'MYLE'), ('Nhi - Giáp Lệ', 'GIAPLE')) as v(name, code_name)
 where staff.name = v.name and staff.code_name is null;
+
+notify pgrst, 'reload schema';
 
 -- Cấp mã cho ai CHƯA có mã. CHÉP LẠI bảng kết quả này — không xem lại được.
 with chua_co_ma as materialized (
