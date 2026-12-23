@@ -43,7 +43,7 @@ async function api(query, body){
 function showLogin(msg){
   me = null; staff = []; tasks = [];
   // Xóa dữ liệu của người trước khỏi trang (máy dùng chung).
-  ["list","weekBox","eff","report","codeOut"].forEach(id=>{ $(id).innerHTML = ""; });
+  ["list","weekBox","eff","report","codeOut","staffList"].forEach(id=>{ $(id).innerHTML = ""; });
   $("report").classList.add("hidden");
   $("copyBtn").classList.add("hidden");
   $("app").classList.add("hidden");
@@ -57,17 +57,28 @@ function showApp(){
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
   $("whoami").textContent = me.name + (isM ? " (quản lý)" : " · " + me.dept);
-  ["reportBox","effBox","codeBox","filterBox"].forEach(id=>$(id).classList.toggle("hidden", !isM));
+  ["reportBox","effBox","staffBox","filterBox"].forEach(id=>$(id).classList.toggle("hidden", !isM));
   $("addTitle").textContent = isM ? "Giao việc mới" : "Lập kế hoạch cá nhân";
   $("ownerLabel").textContent = isM ? "Giao cho" : "Người thực hiện";
   $("addBtn").textContent = isM ? "Giao việc" : "Thêm vào kế hoạch";
-  const opts = staff.filter(s=>s.role==="staff" && s.active)
-    .map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
-  // Quản lý phải tự chọn tên, tránh giao việc/cấp mã nhầm cho người đầu danh sách.
-  const pick = `<option value="">— Chọn nhân viên —</option>`;
-  $("nOwner").innerHTML = (isM ? pick : "") + opts;
-  $("codeStaff").innerHTML = pick + opts;
-  $("viewStaff").innerHTML = `<option value="">Tất cả nhân viên</option>` + opts;
+  $("viewStaff").value = "";
+  fillStaffOptions();
+  if(isM) renderStaff();
+}
+
+/** Nạp lại các ô chọn tên theo danh sách mới nhất, giữ nguyên lựa chọn đang có. */
+function fillStaffOptions(){
+  const isM = isManager();
+  const all = staff.filter(s=>s.role==="staff");
+  const opt = s=>`<option value="${esc(s.id)}">${esc(s.name)}${s.active?"":" (đã nghỉ)"}</option>`;
+  const fill = (id, first, list)=>{
+    const old = $(id).value;
+    $(id).innerHTML = first + list.map(opt).join("");
+    if(list.some(s=>s.id===old)) $(id).value = old;
+  };
+  // Quản lý phải tự chọn tên, tránh giao việc nhầm cho người đầu danh sách.
+  fill("nOwner", isM ? `<option value="">— Chọn nhân viên —</option>` : "", all.filter(s=>s.active));
+  fill("viewStaff", `<option value="">Tất cả nhân viên</option>`, all);
 }
 
 async function login(){
@@ -110,7 +121,12 @@ async function refresh(){
   try{
     const d = await api("");
     if(!me || me.id!==who || seq!==writeSeq) return;
-    staff = d.staff; tasks = d.tasks;
+    if(JSON.stringify(staff)!==JSON.stringify(d.staff)){
+      staff = d.staff;
+      fillStaffOptions();
+      if(isManager() && !$("staffList").contains(document.activeElement)) renderStaff();
+    }
+    tasks = d.tasks;
     setMode(MODE_OK);
     softRender();
   }catch(e){ if(me && me.id===who) onError(e); }
@@ -324,18 +340,83 @@ $("addBtn").onclick = async ()=>{
   $("addBtn").disabled = false;
 };
 
-$("codeBtn").onclick = async ()=>{
-  const s = person($("codeStaff").value);
-  $("codeErr").textContent = s ? "" : "Chọn nhân viên cần cấp mã.";
-  if(!s) return;
-  if(!confirmTwice($("codeBtn"), "Bấm lại để cấp (mã cũ hết dùng được)", "Cấp mã mới")) return;
+// ---- Quản lý nhân viên ------------------------------------------------------
+function renderStaff(){
+  const list = staff.filter(s=>s.role==="staff");
+  $("deptList").innerHTML = [...new Set(list.map(s=>s.dept))].map(d=>`<option value="${esc(d)}">`).join("");
+  $("staffList").innerHTML = `<table>
+    <thead><tr><th>Tên</th><th>Bộ phận</th><th></th></tr></thead>
+    <tbody>${list.map(s=>`<tr data-sid="${esc(s.id)}">
+      <td><input type="text" maxlength="60" data-sf="name" aria-label="Tên" value="${esc(s.name)}"></td>
+      <td><input type="text" maxlength="60" data-sf="dept" list="deptList" aria-label="Bộ phận" value="${esc(s.dept)}"></td>
+      <td><div class="row">${s.active
+        ? `<button data-act="code">Cấp mã mới</button><button class="danger" data-act="off">Cho nghỉ</button>`
+        : `<span class="tag">Đã nghỉ</span><button data-act="on">Mở lại</button>`}</div></td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+function showCode(name, code){
+  $("codeOut").innerHTML = `Mã đăng nhập của <strong>${esc(name)}</strong>: <code>${esc(code)}</code><div class="meta">Chép lại ngay và gửi riêng cho người đó, mã này không xem lại được.</div>`;
+}
+
+/** Gửi thao tác nhân sự; trả về null nếu lỗi (đã báo trên màn hình). */
+async function staffAction(action, payload){
+  $("staffErr").textContent = "";
   try{
-    const d = await api("", {action:"issue_code", payload:{id:s.id}});
-    if(me) $("codeOut").innerHTML = `Mã mới của ${esc(s.name)}: <code>${esc(d.code)}</code><br>Chép lại ngay, mã này không xem lại được.`;
-  }catch(e){ if(e.status===401) onError(e); else $("codeErr").textContent = e.message; }
+    const d = await send({action, payload});
+    if(!me) return null;
+    if(d.staff){
+      const i = staff.findIndex(s=>s.id===d.staff.id);
+      if(i>=0) staff[i] = d.staff; else staff.push(d.staff);
+      fillStaffOptions(); softRender();
+    }
+    return d;
+  }catch(e){
+    if(e.status===401) onError(e); else $("staffErr").textContent = e.message;
+    return null;
+  }
+}
+
+$("sAdd").onclick = async ()=>{
+  const name = $("sName").value.trim(), dept = $("sDept").value.trim();
+  if(!name || !dept){ $("staffErr").textContent = "Nhập tên và bộ phận."; return; }
+  $("sAdd").disabled = true;
+  const d = await staffAction("add_staff", {name, dept});
+  if(d){
+    $("sName").value = ""; $("sDept").value = "";
+    renderStaff();
+    showCode(d.staff.name, d.code);
+  }
+  $("sAdd").disabled = false;
 };
+
+$("staffList").addEventListener("change", async e=>{
+  const el = e.target, row = el.closest("[data-sid]");
+  if(!row || !el.dataset.sf) return;
+  const f = el.dataset.sf, id = row.dataset.sid;
+  const d = await staffAction("update_staff", {id, field:f, value:el.value});
+  const s = person(id);
+  if(s) el.value = d ? d.staff[f] : s[f]; // lỗi thì trả lại giá trị cũ
+});
+
+$("staffList").addEventListener("click", async e=>{
+  const btn = e.target.closest("[data-act]");
+  if(!btn) return;
+  const s = person(btn.closest("[data-sid]").dataset.sid);
+  if(!s) return;
+  const act = btn.dataset.act;
+  if(act==="code"){
+    if(!confirmTwice(btn, "Bấm lại: mã cũ sẽ hết dùng", "Cấp mã mới")) return;
+    const d = await staffAction("issue_code", {id:s.id});
+    if(d) showCode(s.name, d.code);
+    return;
+  }
+  if(act==="off" && !confirmTwice(btn, "Bấm lại để cho nghỉ", "Cho nghỉ")) return;
+  if(await staffAction("update_staff", {id:s.id, field:"active", value:act==="on"})) renderStaff();
+});
+
 $("viewStaff").onchange = render;
-$("codeStaff").onchange = ()=>{ $("codeOut").innerHTML = ""; };
+$("goStaff").onclick = ()=>{ $("staffBox").scrollIntoView({behavior:"smooth"}); $("sName").focus({preventScroll:true}); };
 
 $("reportBtn").onclick = ()=>{
   const lines = [`BÁO CÁO GIAO VIỆC — ${today()}`, ""];

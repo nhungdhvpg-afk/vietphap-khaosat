@@ -70,7 +70,7 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
   </header>
   <main>
     <div class="card hidden" id="filterBox">
-      <div class="row"><strong>Xem việc của</strong><select id="viewStaff" aria-label="Xem việc của"></select></div>
+      <div class="row"><strong>Xem việc của</strong><select id="viewStaff" aria-label="Xem việc của"></select><button id="goStaff">Thêm / quản lý nhân viên</button></div>
     </div>
 
     <div class="stats">
@@ -125,14 +125,20 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
     <div class="card hidden" id="weekBox"></div>
     <div id="list"></div>
 
-    <div class="card hidden" id="codeBox" style="margin-top:18px">
-      <div class="row">
-        <strong>Nhân viên quên mã? Cấp lại mã</strong>
-        <select id="codeStaff" aria-label="Nhân viên"></select>
-        <button id="codeBtn">Cấp mã mới</button>
-        <span class="err" id="codeErr"></span>
+    <div class="card hidden" id="staffBox" style="margin-top:18px">
+      <h2 style="font-size:15px;margin:0 0 8px">Quản lý nhân viên</h2>
+      <div class="grid">
+        <label>Tên nhân viên<input id="sName" type="text" maxlength="60" placeholder="Ví dụ: Nguyễn Thị Hoa"></label>
+        <label>Bộ phận<input id="sDept" type="text" maxlength="60" list="deptList" placeholder="Ví dụ: Lễ tân"></label>
+        <datalist id="deptList"></datalist>
       </div>
-      <div id="codeOut" class="meta"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="sAdd">Thêm nhân viên</button>
+        <span class="err" id="staffErr"></span>
+      </div>
+      <div id="codeOut" style="margin-top:8px"></div>
+      <div id="staffList" class="scroll"></div>
+      <p class="meta">Sửa tên hoặc bộ phận ngay trong bảng, rời ô là lưu. "Cấp mã mới" chỉ dùng khi nhân viên quên mã: mã cũ hết dùng được ngay. "Cho nghỉ" khóa đăng nhập nhưng giữ lại lịch sử việc.</p>
     </div>
   </main>
 </div>

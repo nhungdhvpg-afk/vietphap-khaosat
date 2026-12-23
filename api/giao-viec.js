@@ -130,14 +130,63 @@ async function efficiency(db, me, rawDays) {
   return { days, rows: tinhHieuQua({ staff, tasks, helpEvents, events, days }) };
 }
 
-async function issueCode(db, me, id) {
-  if (me.role !== 'manager') throw new HttpError(403, 'Chỉ quản lý được cấp mã.');
+// ---- Quản lý nhân viên (chỉ quản lý) ----
+const STAFF_COLS = 'id, name, dept, role, active';
+
+function cleanText(v, max, label) {
+  const t = String(v || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!t || t.length > max) throw new HttpError(400, `Nhập ${label} (tối đa ${max} ký tự).`);
+  return t;
+}
+
+/** Phần chữ của mã: tên gọi (từ cuối có chữ cái), bỏ dấu. "Nguyễn Văn Hoà" -> HOA. */
+function codeNameOf(name) {
+  const words = name.replace(/\(.*?\)/g, ' ').normalize('NFD').toUpperCase().replace(/Đ/g, 'D').split(/[^A-Z\u0300-\u036f]+/)
+    .map((w) => w.replace(/[^A-Z]/g, '')).filter(Boolean);
+  if (!words.length) throw new HttpError(400, 'Tên nhân viên cần có chữ cái.');
+  return words[words.length - 1].slice(0, 20);
+}
+
+function staffRow({ data, error }) {
+  if (error && error.code === '23505') throw new HttpError(400, 'Tên này đã có. Ghi thêm họ hoặc bộ phận để phân biệt.');
+  return must({ data, error });
+}
+
+async function issueCode(db, id) {
   // Mã của chính quản lý chỉ đổi trong SQL Editor, tránh lỡ tay tự khóa mình.
   const target = UUID_RE.test(id || '')
     && must(await db.from('staff').select('id').eq('id', id).eq('role', 'staff').eq('active', true).maybeSingle());
   if (!target) throw new HttpError(400, 'Chọn nhân viên cần cấp mã.');
   return { code: must(await db.rpc('staff_issue_code', { p_staff: id })) };
 }
+
+async function addStaff(db, p) {
+  const name = cleanText(p.name, 60, 'tên nhân viên');
+  const dept = cleanText(p.dept, 60, 'bộ phận');
+  // Luôn tạo vai trò nhân viên: không tạo thêm quản lý từ trình duyệt.
+  const staff = staffRow(await db.from('staff')
+    .insert({ name, dept, code_name: codeNameOf(name), role: 'staff' }).select(STAFF_COLS).single());
+  return { staff, ...(await issueCode(db, staff.id)) };
+}
+
+async function updateStaff(db, p) {
+  let patch;
+  if (p.field === 'name') patch = { name: cleanText(p.value, 60, 'tên nhân viên') };
+  else if (p.field === 'dept') patch = { dept: cleanText(p.value, 60, 'bộ phận') };
+  else if (p.field === 'active' && typeof p.value === 'boolean') patch = { active: p.value };
+  else throw new HttpError(400, 'Dữ liệu cập nhật không hợp lệ.');
+  if (!UUID_RE.test(p.id || '')) throw new HttpError(400, 'Thiếu mã nhân viên.');
+  const staff = staffRow(await db.from('staff').update(patch).eq('id', p.id).eq('role', 'staff').select(STAFF_COLS).maybeSingle());
+  if (!staff) throw new HttpError(404, 'Không tìm thấy nhân viên này.');
+  if (patch.active === false) must(await db.from('staff_sessions').delete().eq('staff_id', p.id));
+  return { staff };
+}
+
+const STAFF_ACTIONS = {
+  issue_code: (db, p) => issueCode(db, p.id),
+  add_staff: addStaff,
+  update_staff: updateStaff,
+};
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -166,8 +215,10 @@ module.exports = async (req, res) => {
     } else if (action === 'create') out = { task: await createTask(db, me, p) };
     else if (action === 'update') out = { task: await writeTask(db, me, p.id, validPatch(p.field, p.value)) };
     else if (action === 'delete') { await writeTask(db, me, p.id, { deleted: true }); out = { ok: true }; }
-    else if (action === 'issue_code') out = await issueCode(db, me, p.id);
-    else throw new HttpError(400, 'Hành động không hợp lệ.');
+    else if (Object.hasOwn(STAFF_ACTIONS, action)) {
+      if (me.role !== 'manager') throw new HttpError(403, 'Chỉ quản lý được dùng chức năng này.');
+      out = await STAFF_ACTIONS[action](db, p);
+    } else throw new HttpError(400, 'Hành động không hợp lệ.');
     res.status(200).json(out);
   } catch (e) {
     if (e instanceof HttpError) { res.status(e.status).json({ error: e.message }); return; }
