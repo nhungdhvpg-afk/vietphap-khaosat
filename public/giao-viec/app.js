@@ -57,14 +57,17 @@ function showApp(){
   $("login").classList.add("hidden");
   $("app").classList.remove("hidden");
   $("whoami").textContent = me.name + (isM ? " (quản lý)" : " · " + me.dept);
-  ["reportBox","effBox","codeBox"].forEach(id=>$(id).classList.toggle("hidden", !isM));
+  ["reportBox","effBox","codeBox","filterBox"].forEach(id=>$(id).classList.toggle("hidden", !isM));
   $("addTitle").textContent = isM ? "Giao việc mới" : "Lập kế hoạch cá nhân";
   $("ownerLabel").textContent = isM ? "Giao cho" : "Người thực hiện";
   $("addBtn").textContent = isM ? "Giao việc" : "Thêm vào kế hoạch";
   const opts = staff.filter(s=>s.role==="staff" && s.active)
     .map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
-  $("nOwner").innerHTML = opts;
-  $("codeStaff").innerHTML = opts;
+  // Quản lý phải tự chọn tên, tránh giao việc/cấp mã nhầm cho người đầu danh sách.
+  const pick = `<option value="">— Chọn nhân viên —</option>`;
+  $("nOwner").innerHTML = (isM ? pick : "") + opts;
+  $("codeStaff").innerHTML = pick + opts;
+  $("viewStaff").innerHTML = `<option value="">Tất cả nhân viên</option>` + opts;
 }
 
 async function login(){
@@ -149,9 +152,14 @@ function busy(){
   const a = document.activeElement;
   return !!document.querySelector('#list [data-armed="1"]') || (a && $("list").contains(a));
 }
+/** Việc đang hiển thị: quản lý có thể lọc theo 1 người. */
+function shown(){
+  const who = isManager() && $("viewStaff").value;
+  return who ? tasks.filter(t=>t.owner===who) : tasks;
+}
 function softRender(){
   if(!me) return;
-  stats(tasks); renderWeek(tasks);
+  stats(shown()); renderWeek(shown());
   renderLater = true;
   renderSoon();
 }
@@ -161,7 +169,7 @@ function renderSoon(){
   clearTimeout(renderTimer);
   renderTimer = setTimeout(()=>{ if(renderLater && me && !busy()) renderList(); }, 300);
 }
-function render(){ stats(tasks); renderWeek(tasks); renderList(); }
+function render(){ stats(shown()); renderWeek(shown()); renderList(); }
 $("list").addEventListener("focusout", renderSoon);
 
 function stats(list){
@@ -198,13 +206,14 @@ function taskHTML(t, isM){
 function renderList(){
   renderLater = false;
   const isM = isManager();
-  if(!tasks.length){ $("list").innerHTML = `<div class="card meta">Chưa có việc nào.</div>`; return; }
-  const groups = isM ? staff.filter(s=>s.role==="staff") : [me];
+  if(!isM && !tasks.length){ $("list").innerHTML = `<div class="card meta">Chưa có việc nào.</div>`; return; }
+  const who = $("viewStaff").value;
+  const groups = isM ? staff.filter(s=>s.role==="staff" && (!who || s.id===who)) : [me];
   $("list").innerHTML = groups.map(s=>{
     const items = tasks.filter(t=>t.owner===s.id);
-    if(isM && !items.length) return "";
-    const head = isM ? `<h2>${esc(s.name)} · ${esc(s.dept)}${s.active?"":" (đã nghỉ)"}</h2>` : `<h2>Việc của tôi</h2>`;
-    return `<div class="person">${head}${items.map(t=>taskHTML(t,isM)).join("")}</div>`;
+    if(isM && !items.length && !s.active) return "";
+    const head = isM ? `<h2>${esc(s.name)} · ${esc(s.dept)}${s.active?"":" (đã nghỉ)"} · ${items.length} việc</h2>` : `<h2>Việc của tôi</h2>`;
+    return `<div class="person">${head}${items.map(t=>taskHTML(t,isM)).join("") || '<div class="meta">Chưa có việc.</div>'}</div>`;
   }).join("");
 }
 
@@ -301,6 +310,7 @@ $("effBtn").onclick = loadEff;
 $("addBtn").onclick = async ()=>{
   const title = $("nTitle").value.trim();
   if(!title){ $("addErr").textContent = "Nhập nội dung việc."; return; }
+  if(!$("nOwner").value){ $("addErr").textContent = "Chọn người được giao việc."; return; }
   $("addErr").textContent = "";
   $("addBtn").disabled = true;
   try{
@@ -316,14 +326,15 @@ $("addBtn").onclick = async ()=>{
 
 $("codeBtn").onclick = async ()=>{
   const s = person($("codeStaff").value);
+  $("codeErr").textContent = s ? "" : "Chọn nhân viên cần cấp mã.";
   if(!s) return;
-  $("codeErr").textContent = "";
   if(!confirmTwice($("codeBtn"), "Bấm lại để cấp (mã cũ hết dùng được)", "Cấp mã mới")) return;
   try{
     const d = await api("", {action:"issue_code", payload:{id:s.id}});
     if(me) $("codeOut").innerHTML = `Mã mới của ${esc(s.name)}: <code>${esc(d.code)}</code><br>Chép lại ngay, mã này không xem lại được.`;
   }catch(e){ if(e.status===401) onError(e); else $("codeErr").textContent = e.message; }
 };
+$("viewStaff").onchange = render;
 $("codeStaff").onchange = ()=>{ $("codeOut").innerHTML = ""; };
 
 $("reportBtn").onclick = ()=>{

@@ -34,7 +34,7 @@ Merge vào nhánh chính, Vercel tự build. Mở `<link-app>/giao-viec`.
 
 ## Việc quản trị hay gặp
 
-- **Nhân viên quên mã:** mục "Cấp lại mã đăng nhập" trên trang quản lý. Mã cũ
+- **Nhân viên quên mã:** mục "Nhân viên quên mã?" cuối trang quản lý. Mã cũ
   và mọi máy đang đăng nhập bằng mã cũ hết hiệu lực ngay.
 - Các việc sau chạy trong SQL Editor:
 
