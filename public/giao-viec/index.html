@@ -7,67 +7,120 @@
 <style>
 :root{--red:#b3262e;--ink:#1f2328;--mute:#6b7280;--line:#e5e7eb;--bg:#f7f7f8;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
-header{background:var(--red);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
-header h1{font-size:17px;margin:0}
-header .mode{font-size:12px;opacity:.85;width:100%}
-main{max-width:1100px;margin:0 auto;padding:16px}
-.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
-.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}
-.stat b{display:block;font-size:22px}
-.stat span{color:var(--mute);font-size:13px}
-input,select,textarea,button{font:inherit;padding:8px 10px;border:1px solid #cfd3da;border-radius:7px;background:#fff}
+body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--red);color:#fff;padding:8px 16px;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+header h1{font-size:15px;margin:0}
+header .mode{font-size:12px;opacity:.85;flex:1}
+main{max-width:1280px;margin:0 auto;padding:10px 16px 40px}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px}
+.card h2{font-size:14px;margin:0 0 8px}
+input,select,textarea,button{font:inherit;color:inherit;padding:6px 9px;border:1px solid #cfd3da;border-radius:7px;background:#fff}
+textarea{width:100%;resize:vertical}
 button{cursor:pointer}
-button.primary{background:var(--red);color:#fff;border-color:var(--red)}
+button:disabled{opacity:.6;cursor:default}
+button.primary{background:var(--red);color:#fff;border-color:var(--red);font-weight:600}
 button.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
 button.danger{color:var(--bad);border-color:#f3c3c3}
+button.urge{color:var(--bad);border-color:var(--bad);font-weight:600;font-size:12.5px;padding:3px 6px;white-space:nowrap}
+button.urgent{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.person{margin-top:18px}
-.person h2{font-size:15px;margin:0 0 8px;color:var(--red)}
-.task{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px;background:#fff}
-.task.over{border-left:4px solid var(--bad)}
-.task.help{border-left:4px solid var(--warn)}
-.task.urgent{border:2px solid var(--bad);background:#fff5f5}
-.tag.urgent,button.urgent{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:600}
-.detail{white-space:pre-wrap;overflow-wrap:anywhere;background:#f9fafb;border-radius:7px;padding:8px 10px;margin-top:8px;font-size:14px}
-.detail b{display:block;font-size:12px;color:var(--mute);font-weight:600}
-.field{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:12px;color:var(--mute)}
-textarea{width:100%;resize:vertical}
-#urgentBox{background:var(--bad);color:#fff;border-color:var(--bad)}
-#urgentBox h2{font-size:16px;margin:0 0 8px}
-#urgentBox .item{background:#fff;color:var(--ink);border-radius:8px;padding:10px;margin-top:8px}
-.tabs{display:flex;gap:8px;margin-bottom:14px}
-.tabs button{flex:1;font-weight:600}
-.tabs button[aria-pressed="true"]{background:var(--red);color:#fff;border-color:var(--red)}
-.parts{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
-.parts h3{font-size:13px;margin:0 0 6px;color:var(--mute)}
-.part{border:1px solid var(--line);border-radius:7px;padding:8px 10px;margin-bottom:6px;background:#fafafa}
-.part.over{border-left:4px solid var(--bad)}
-.part.urgent{border-color:var(--bad);background:#fff5f5}
-.tag.ok{background:#dcfce7;color:var(--ok)}
-progress{width:100%;height:10px;accent-color:var(--ok)}
-.attach{border:1px dashed #cfd3da;border-radius:8px;padding:10px;margin-top:8px}
-.task.done{opacity:.65}
-.task .top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.task .title{font-weight:600}
 .meta{color:var(--mute);font-size:13px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:8px}
-.grid label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
-.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#f1f5f9}
-.tag.over{background:#fee2e2;color:var(--bad)}
-.tag.help{background:#fef3c7;color:var(--warn)}
 .err{color:var(--bad);font-size:14px;min-height:18px}
-#login{max-width:360px;margin:60px auto}
-#login h2{margin-top:0}
 .hidden{display:none!important}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.grid label,.field{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
+.grid input,.grid select,.field textarea{color:var(--ink);font-size:14px}
+.field{margin-top:8px}
+/* Thanh trên cùng */
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.bar .sp{flex:1}
+.tabs{display:flex;gap:8px}
+.tabs button{font-weight:600}
+.tabs button[aria-pressed="true"]{background:var(--red);color:#fff;border-color:var(--red)}
+.stat{color:var(--mute);padding:0 5px;white-space:nowrap}
+.stat b{color:var(--ink);font-size:16px}
+.stat.bad b{color:var(--bad)}
+.stat.warn b{color:var(--warn)}
+/* Dải 7 ngày */
+#weekBox{margin-bottom:10px;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.week{display:grid;grid-template-columns:repeat(7,1fr)}
+.week button{border:0;border-right:1px solid var(--line);border-radius:0;padding:5px 8px;font-size:12px;color:var(--mute);text-align:left}
+.week button:last-child{border-right:0}
+.week button b{display:block;color:var(--ink);font-size:13px}
+.week button.now{background:#fdf0f0}
+.week button[aria-expanded="true"]{box-shadow:inset 0 -3px var(--red)}
+.week .n{color:var(--red);font-weight:600}
+.dayList{padding:6px 12px;border-top:1px solid var(--line)}
+/* Danh sách: mỗi việc 1 dòng, bấm vào mới mở chi tiết */
+.grp{background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;overflow:hidden}
+.grp h2{font-size:13px;margin:0;padding:6px 12px;background:#f1f2f4}
+.grp h2 span{font-weight:400;color:var(--mute);margin-left:6px}
+.grp h2.bad,.grp h2 .late{color:var(--bad)}
+.line{display:grid;grid-template-columns:20px minmax(0,1fr) 112px 92px 116px 88px;gap:10px;align-items:center;padding:4px 12px;border-top:1px solid var(--line);min-height:38px;cursor:pointer}
+.line.noact{grid-template-columns:20px minmax(0,1fr) 112px 92px 116px}
+.line:hover{background:#fafafa}
+.part>.line{padding-left:32px;min-height:34px;background:#fcfcfd;font-size:13px}
+.urgent>.line{background:#fff3f3;box-shadow:inset 4px 0 var(--bad)}
+.done>.line .title{color:var(--mute);font-weight:400}
+.car{border:0;background:none;padding:2px;color:var(--mute);font-size:11px;line-height:1}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.title{font-weight:600}
+.part .title{font-weight:400}
+.who{color:var(--red);font-weight:600}
+.line select{padding:3px 4px;font-size:13px;width:100%}
+.due{font-size:13px;color:var(--mute)}
+.due.late{color:var(--bad);font-weight:600}
+.due.now{color:var(--warn);font-weight:600}
+.prog{display:flex;gap:6px;align-items:center;font-size:12.5px}
+.prog i{flex:1;height:6px;border-radius:3px;background:#e5e7eb;overflow:hidden}
+.prog u{display:block;height:100%;background:var(--ok)}
+.tag{font-size:11.5px;padding:1px 7px;border-radius:9px;margin-left:6px;background:#eef1f5;white-space:nowrap}
+.tag.urgent{background:var(--bad);color:#fff}
+.tag.help{background:#fef3c7;color:var(--warn)}
+.tag.ok{background:#dcfce7;color:var(--ok)}
+.det{border-top:1px dashed var(--line);background:#fafbfc;padding:10px 12px 12px 42px}
+.det .cols{display:grid;grid-template-columns:2fr 1.3fr 1fr;gap:12px}
+.det .field{margin-top:0}
+.det .btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:8px}
+.detail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;color:var(--ink)}
+.detail b{display:block;font-size:12px;color:var(--mute);font-weight:400}
+.monly{display:none!important}
+.attach{border-top:1px dashed #cfd3da;background:#fffdf5;padding:10px 12px 12px 42px}
+.fold{display:block;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;color:var(--mute);font-size:13px;padding:6px 12px}
+#urgentBox{background:var(--bad);color:#fff;border-color:var(--bad)}
+#urgentBox h2{font-size:16px}
+#urgentBox .item{background:#fff;color:var(--ink);border-radius:8px;padding:10px;margin-top:8px}
+#urgentBox .detail{margin-top:6px}
+#login{max-width:360px;margin:60px auto}
+#login h2{font-size:18px}
 pre{white-space:pre-wrap;background:#f9fafb;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;max-height:320px;overflow:auto}
 .scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
-th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top;min-width:110px}
+table{border-collapse:collapse;width:100%;margin-top:10px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;min-width:110px}
 th{font-size:12px;color:var(--mute);font-weight:600}
 td b{display:block}
 code{font-size:18px;font-weight:700;letter-spacing:1px}
+@media(min-width:701px){.line.own{grid-template-columns:20px minmax(0,1fr) 112px 92px 116px 88px}} /* thẳng cột với phần việc có nút nhắc */
+@media(max-width:700px){
+  main{padding:8px 8px 40px}
+  input,select,textarea,.grid input,.grid select,.field textarea{font-size:16px} /* iPhone không tự phóng to khi chạm */
+  .bar .sp{display:none}
+  .tabs{width:100%}.tabs button{flex:1}
+  .stat{padding:0 3px;font-size:13px}
+  #filterBox{width:100%}#filterBox select{flex:1;min-width:0}
+  #openAdd{width:100%}
+  #weekBox{display:none}
+  .line,.part>.line{grid-template-columns:minmax(0,1fr) 110px auto;gap:4px 10px;padding:8px 10px}
+  .line.noact{grid-template-columns:minmax(0,1fr) auto 100px}
+  .part>.line{padding-left:22px}
+  .line .car{display:none}
+  .line:not(.noact) select{display:none}
+  .line.noact .due{order:1}.line.noact select{order:2;width:112px}.line.noact .prog{order:3}
+  .line .name{grid-column:1/-1;white-space:normal}
+  .det,.attach{padding:10px}
+  .det .cols{grid-template-columns:1fr}
+  .monly{display:flex!important}
+}
 </style>
 </head>
 <body>
@@ -85,49 +138,31 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
 <div id="app" class="hidden">
   <header>
     <h1 id="whoami"></h1>
-    <button class="ghost" id="logout">Thoát</button>
     <div class="mode" id="mode">Đang kết nối dữ liệu...</div>
+    <button class="ghost" id="logout">Thoát</button>
   </header>
   <main>
     <div class="card hidden" id="urgentBox" role="alert"></div>
 
-    <div class="tabs hidden" id="tabs">
-      <button data-tab="mine">Việc của tôi</button>
-      <button data-tab="team">Việc nhân viên</button>
-    </div>
-
-    <div class="card hidden" id="filterBox">
-      <div class="row"><strong>Xem việc của</strong><select id="viewStaff" aria-label="Xem việc của"></select><button id="goStaff">Thêm / quản lý nhân viên</button></div>
-    </div>
-
-    <div class="stats">
-      <div class="stat"><b id="sTotal">0</b><span>Tổng việc</span></div>
-      <div class="stat"><b id="sDoing">0</b><span>Đang làm</span></div>
-      <div class="stat"><b id="sOver">0</b><span>Quá hạn</span></div>
-      <div class="stat"><b id="sHelp">0</b><span>Cần hỗ trợ</span></div>
-    </div>
-
-    <div class="card" id="addBox">
-      <h2 id="addTitle" style="font-size:15px;margin:0 0 8px">Giao việc mới</h2>
-      <div class="grid">
-        <label>Nội dung<input id="nTitle" type="text" placeholder="Ví dụ: Đối chiếu hóa đơn tháng 12"></label>
-        <label id="ownerField"><span id="ownerLabel">Giao cho</span><select id="nOwner"></select></label>
-        <label>Hạn chót<input id="nDeadline" type="date"></label>
-        <label>Ưu tiên
-          <select id="nPriority">
-            <option value="normal">Bình thường</option>
-            <option value="high">Cao</option>
-          </select>
-        </label>
+    <div class="bar">
+      <div class="tabs hidden" id="tabs">
+        <button data-tab="mine">Việc của tôi</button>
+        <button data-tab="team">Việc nhân viên</button>
       </div>
-      <label class="field">Yêu cầu chi tiết (không bắt buộc)<textarea id="nDetail" rows="3" maxlength="4000" placeholder="Ví dụ: đối chiếu từng nhà cung cấp, ghi rõ chênh lệch, gửi file trước 16h"></textarea></label>
-      <div class="row" style="margin-top:10px">
-        <button class="primary" id="addBtn">Thêm việc</button>
-        <span class="err" id="addErr"></span>
+      <span class="stat"><b id="sTotal">0</b> việc</span>
+      <span class="stat"><b id="sDoing">0</b> đang làm</span>
+      <span class="stat bad"><b id="sOver">0</b> quá hạn</span>
+      <span class="stat warn"><b id="sHelp">0</b> cần hỗ trợ</span>
+      <span class="sp"></span>
+      <div class="row hidden" id="filterBox">
+        <select id="viewStaff" aria-label="Xem việc của"></select>
+        <button id="openManage" aria-expanded="false">Báo cáo · Hiệu quả · Nhân viên</button>
       </div>
+      <button class="primary" id="openAdd" aria-expanded="false">+ Thêm việc</button>
     </div>
 
-    <div class="card hidden" id="reportBox">
+    <div class="hidden" id="manageBox">
+    <div class="card" id="reportBox">
       <div class="row">
         <strong>Báo cáo tuần</strong>
         <button id="reportBtn">Tạo báo cáo</button>
@@ -136,7 +171,7 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
       <pre id="report" class="hidden"></pre>
     </div>
 
-    <div class="card hidden" id="effBox">
+    <div class="card" id="effBox">
       <div class="row">
         <strong>Hiệu quả</strong>
         <select id="effDays" aria-label="Kỳ xem">
@@ -150,11 +185,8 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
       <div id="eff" class="scroll"></div>
     </div>
 
-    <div class="card hidden" id="weekBox"></div>
-    <div id="list"></div>
-
-    <div class="card hidden" id="staffBox" style="margin-top:18px">
-      <h2 style="font-size:15px;margin:0 0 8px">Quản lý nhân viên</h2>
+    <div class="card" id="staffBox">
+      <h2>Quản lý nhân viên</h2>
       <div class="grid">
         <label>Tên nhân viên<input id="sName" type="text" maxlength="60" placeholder="Ví dụ: Nguyễn Thị Hoa"></label>
         <label>Bộ phận<input id="sDept" type="text" maxlength="60" list="deptList" placeholder="Ví dụ: Lễ tân"></label>
@@ -168,6 +200,31 @@ code{font-size:18px;font-weight:700;letter-spacing:1px}
       <div id="staffList" class="scroll"></div>
       <p class="meta">Sửa tên hoặc bộ phận ngay trong bảng, rời ô là lưu. "Cấp mã mới" chỉ dùng khi nhân viên quên mã: mã cũ hết dùng được ngay. "Cho nghỉ" khóa đăng nhập nhưng giữ lại lịch sử việc.</p>
     </div>
+    </div>
+
+    <div class="card hidden" id="addBox">
+      <h2 id="addTitle">Giao việc mới</h2>
+      <div class="grid">
+        <label>Nội dung<input id="nTitle" type="text" maxlength="500" placeholder="Ví dụ: Đối chiếu hóa đơn tháng 12"></label>
+        <label id="ownerField"><span id="ownerLabel">Giao cho</span><select id="nOwner"></select></label>
+        <label>Hạn chót<input id="nDeadline" type="date"></label>
+        <label>Ưu tiên
+          <select id="nPriority">
+            <option value="normal">Bình thường</option>
+            <option value="high">Cao</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">Yêu cầu chi tiết (không bắt buộc)<textarea id="nDetail" rows="2" maxlength="4000" placeholder="Ví dụ: đối chiếu từng nhà cung cấp, ghi rõ chênh lệch, gửi file trước 16h"></textarea></label>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="addBtn">Thêm việc</button>
+        <button id="closeAdd">Đóng</button>
+        <span class="err" id="addErr"></span>
+      </div>
+    </div>
+
+    <div id="weekBox"></div>
+    <div id="list"></div>
   </main>
 </div>
 

@@ -104,11 +104,18 @@ async function listData(db, me) {
   return { me, staff, tasks: isM ? tasks : await addParentInfo(db, tasks) };
 }
 
+/** YYYY-MM-DD, hoặc rỗng = chưa có hạn. */
+function validDeadline(v) {
+  if (v == null || v === '') return null;
+  if (typeof v !== 'string' || !/^20\d{2}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))
+    || new Date(v).toISOString().slice(0, 10) !== v) throw new HttpError(400, 'Hạn chót không hợp lệ.');
+  return v;
+}
+
 async function createTask(db, me, p) {
   const title = String(p.title || '').trim();
   if (!title || title.length > 500) throw new HttpError(400, 'Nhập nội dung việc (tối đa 500 ký tự).');
-  const deadline = p.deadline || null;
-  if (deadline && (!/^\d{4}-\d{2}-\d{2}$/.test(deadline) || Number.isNaN(Date.parse(deadline)))) throw new HttpError(400, 'Hạn chót không hợp lệ.');
+  const deadline = validDeadline(p.deadline);
   const detail = String(p.detail || '').trim();
   if (detail.length > 4000) throw new HttpError(400, 'Yêu cầu chi tiết tối đa 4000 ký tự.');
   let owner = me.id; // nhân viên luôn chỉ thêm được việc cho chính mình
@@ -135,7 +142,8 @@ async function createTask(db, me, p) {
 }
 
 function validPatch(me, field, value) {
-  // Yêu cầu chi tiết là chỉ đạo của quản lý: nhân viên chỉ đọc.
+  // Yêu cầu chi tiết và hạn chót do quản lý quyết định: nhân viên chỉ đọc.
+  if (field === 'deadline' && me.role === 'manager') return { deadline: validDeadline(value) };
   if (field === 'detail' && me.role === 'manager' && typeof value === 'string' && value.length <= 4000) return { detail: value.trim() };
   if (field === 'status' && STATUSES.includes(value)) return { status: value };
   if (field === 'progress' && Number.isInteger(value) && value >= 0 && value <= 100) return { progress: value };
